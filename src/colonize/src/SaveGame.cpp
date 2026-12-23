@@ -1,4 +1,5 @@
 #include "colonize/SaveGame.h"
+#include "colonize/SaveGameEndian.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -390,8 +391,13 @@ static_assert(offsetof(DosColonyData, rebelDividend) == 194, "DosColonyData::reb
 struct DosUnitData {
     uint8_t x, y;
     uint8_t type;
+#if COLONIZE_BIG_ENDIAN
+    uint8_t royalFlags : 4;
+    uint8_t owner : 4;
+#else
     uint8_t owner : 4;
     uint8_t royalFlags : 4;
+#endif
     uint8_t statusFlags;
     uint8_t moves;
     int8_t homeSettlementIdx;
@@ -401,12 +407,27 @@ struct DosUnitData {
     uint8_t gotoY;
     uint8_t lastMoveDir;
     uint8_t holdsOccupied;
+#if COLONIZE_BIG_ENDIAN
+    uint8_t cargoItem1 : 4;
+    uint8_t cargoItem0 : 4;
+#else
     uint8_t cargoItem0 : 4;
     uint8_t cargoItem1 : 4;
+#endif
+#if COLONIZE_BIG_ENDIAN
+    uint8_t cargoItem3 : 4;
+    uint8_t cargoItem2 : 4;
+#else
     uint8_t cargoItem2 : 4;
     uint8_t cargoItem3 : 4;
+#endif
+#if COLONIZE_BIG_ENDIAN
+    uint8_t cargoItem5 : 4;
+    uint8_t cargoItem4 : 4;
+#else
     uint8_t cargoItem4 : 4;
     uint8_t cargoItem5 : 4;
+#endif
     uint8_t cargoHold[6];
     uint8_t turnsWorked;
     uint8_t profession;
@@ -829,6 +850,19 @@ bool toDosIndianRelations(const IndianRelationsData& r, DosIndianRelationsData& 
     return true;
 }
 
+template <typename T>
+void appendFileOrder(std::vector<uint8_t>& out, const T& value) {
+    const T wire = toFileOrder(value);
+    appendBytes(out, &wire, sizeof(T));
+}
+
+template <typename T>
+void appendFileOrder(std::vector<uint8_t>& out, const std::vector<T>& values) {
+    for (const T& value : values) {
+        appendFileOrder(out, value);
+    }
+}
+
 } // namespace
 
 bool SaveGame::parseExtensionsTrailer(const std::vector<uint8_t>& trailing, SaveExtensions& outExt) {
@@ -899,6 +933,7 @@ bool SaveGame::parseVsvSummaryFromStream(
         !readBytes(payload.data(), payload.size(), pos, players.data(), sizeof(PlayerData) * NUM_NATIONS)) {
         return false;
     }
+    fixEndian(hdr);
     if (std::strncmp(hdr.signature, "COLONIZE", 8) != 0) {
         return false;
     }
@@ -942,6 +977,8 @@ bool SaveGame::loadSavFromStream(std::istream& file, std::streamoff fileSize, co
     if (!file) {
         return false;
     }
+
+    fixEndian(tmp.header_);
 
     // Validate signature
     if (std::strncmp(tmp.header_.signature, "COLONIZE", 8) != 0) {
@@ -992,6 +1029,7 @@ bool SaveGame::loadSavFromStream(std::istream& file, std::streamoff fileSize, co
     if (!file) {
         return false;
     }
+    fixEndian(tmp.other_);
 
     // Read colonies (packed DOS 202-byte structs -> widened ColonyData)
     tmp.colonies_.resize(tmp.header_.colonyCount);
@@ -1001,6 +1039,7 @@ bool SaveGame::loadSavFromStream(std::istream& file, std::streamoff fileSize, co
         if (!file) {
             return false;
         }
+        fixEndian(dosColonies);
         for (size_t i = 0; i < dosColonies.size(); ++i) {
             tmp.colonies_[i] = fromDosColony(dosColonies[i]);
         }
@@ -1014,6 +1053,7 @@ bool SaveGame::loadSavFromStream(std::istream& file, std::streamoff fileSize, co
         if (!file) {
             return false;
         }
+        fixEndian(dosUnits);
         for (size_t i = 0; i < dosUnits.size(); ++i) {
             tmp.units_[i] = fromDosUnit(dosUnits[i]);
         }
@@ -1027,6 +1067,7 @@ bool SaveGame::loadSavFromStream(std::istream& file, std::streamoff fileSize, co
             return false;
         }
         for (int i = 0; i < NUM_NATIONS; ++i) {
+            fixEndian(dosNations[i]);
             tmp.nations_[i] = fromDosNation(dosNations[i]);
         }
     }
@@ -1039,6 +1080,7 @@ bool SaveGame::loadSavFromStream(std::istream& file, std::streamoff fileSize, co
         if (!file) {
             return false;
         }
+        fixEndian(dosTribes);
         for (size_t i = 0; i < dosTribes.size(); ++i) {
             tmp.tribes_[i] = fromDosTribe(dosTribes[i]);
         }
@@ -1052,6 +1094,7 @@ bool SaveGame::loadSavFromStream(std::istream& file, std::streamoff fileSize, co
             return false;
         }
         for (int i = 0; i < NUM_INDIAN_NATIONS; ++i) {
+            fixEndian(dosRelations[i]);
             tmp.indianRelations_[i] = fromDosIndianRelations(dosRelations[i]);
         }
     }
@@ -1061,6 +1104,7 @@ bool SaveGame::loadSavFromStream(std::istream& file, std::streamoff fileSize, co
     if (!file) {
         return false;
     }
+    fixEndian(tmp.stuff_);
 
     // Read map dynamically according to tmp.header_.mapSizeX x tmp.header_.mapSizeY
     tmp.map_.resize(tmp.header_.mapSizeX, tmp.header_.mapSizeY);
@@ -1077,10 +1121,12 @@ bool SaveGame::loadSavFromStream(std::istream& file, std::streamoff fileSize, co
     if (!file) {
         return false;
     }
+    fixEndian(tmp.tail_);
 
     // Zero trade routes before optional read so short trailing sections never leave garbage
     std::memset(tmp.tradeRoutes_.data(), 0, sizeof(TradeRouteData) * MAX_TRADE_ROUTES);
     file.read(reinterpret_cast<char*>(tmp.tradeRoutes_.data()), sizeof(TradeRouteData) * MAX_TRADE_ROUTES);
+    fixEndian(tmp.tradeRoutes_);
     if (tmp.header_.tradeRouteCount > 0) {
         const std::streamsize bytesRead = file.gcount();
         const std::streamsize requiredBytes =
@@ -1144,11 +1190,13 @@ bool SaveGame::loadVsvFromStream(std::istream& file, std::streamoff fileSize, co
         std::strncmp(tmp.header_.signature, "COLONIZE", 8) != 0) {
         return false;
     }
+    fixEndian(tmp.header_);
 
     if (!readBytes(p, total, pos, tmp.players_.data(), sizeof(PlayerData) * NUM_NATIONS) ||
         !readBytes(p, total, pos, &tmp.other_, sizeof(OtherData))) {
         return false;
     }
+    fixEndian(tmp.other_);
 
     uint32_t colonyCount = 0;
     if (!readExactU32LE(p, total, pos, colonyCount) || colonyCount > static_cast<uint32_t>(MAX_VSV_COLONIES)) {
@@ -1158,6 +1206,7 @@ bool SaveGame::loadVsvFromStream(std::istream& file, std::streamoff fileSize, co
     if (!readBytes(p, total, pos, tmp.colonies_.data(), sizeof(ColonyData) * colonyCount)) {
         return false;
     }
+    fixEndian(tmp.colonies_);
 
     uint32_t unitCount = 0;
     if (!readExactU32LE(p, total, pos, unitCount) || unitCount > static_cast<uint32_t>(MAX_VSV_UNITS)) {
@@ -1167,10 +1216,12 @@ bool SaveGame::loadVsvFromStream(std::istream& file, std::streamoff fileSize, co
     if (!readBytes(p, total, pos, tmp.units_.data(), sizeof(UnitData) * unitCount)) {
         return false;
     }
+    fixEndian(tmp.units_);
 
     if (!readBytes(p, total, pos, tmp.nations_.data(), sizeof(NationData) * NUM_NATIONS)) {
         return false;
     }
+    fixEndian(tmp.nations_);
 
     uint32_t tribeCount = 0;
     if (!readExactU32LE(p, total, pos, tribeCount) || tribeCount > static_cast<uint32_t>(MAX_VSV_TRIBES)) {
@@ -1180,11 +1231,14 @@ bool SaveGame::loadVsvFromStream(std::istream& file, std::streamoff fileSize, co
     if (!readBytes(p, total, pos, tmp.tribes_.data(), sizeof(TribeData) * tribeCount)) {
         return false;
     }
+    fixEndian(tmp.tribes_);
 
     if (!readBytes(p, total, pos, tmp.indianRelations_.data(), sizeof(IndianRelationsData) * NUM_INDIAN_NATIONS) ||
         !readBytes(p, total, pos, &tmp.stuff_, sizeof(StuffData))) {
         return false;
     }
+    fixEndian(tmp.indianRelations_);
+    fixEndian(tmp.stuff_);
 
     uint32_t mapW = 0;
     uint32_t mapH = 0;
@@ -1206,6 +1260,7 @@ bool SaveGame::loadVsvFromStream(std::istream& file, std::streamoff fileSize, co
     if (!readBytes(p, total, pos, &tmp.tail_, sizeof(TailData))) {
         return false;
     }
+    fixEndian(tmp.tail_);
 
     uint32_t storedRouteSlots = 0;
     if (!readExactU32LE(p, total, pos, storedRouteSlots) ||
@@ -1217,6 +1272,7 @@ bool SaveGame::loadVsvFromStream(std::istream& file, std::streamoff fileSize, co
     if (!readBytes(p, total, pos, tmp.tradeRoutes_.data(), sizeof(TradeRouteData) * MAX_TRADE_ROUTES)) {
         return false;
     }
+    fixEndian(tmp.tradeRoutes_);
 
     uint32_t extSize = 0;
     if (!readExactU32LE(p, total, pos, extSize) || extSize > total - pos) {
@@ -1338,6 +1394,14 @@ bool SaveGame::saveSav(const std::string& path) const {
             return false;
         }
 
+        // To file byte order (no-op on little-endian).
+        fixEndian(dosColonies);
+        fixEndian(dosUnits);
+        fixEndian(dosNations);
+        fixEndian(dosTribes);
+        fixEndian(dosRelations);
+        fixEndian(dosRoutes);
+
         // Update header counts & map dimensions
         SaveGameHeader headerCopy = header_;
         headerCopy.colonyCount = static_cast<uint16_t>(colonies_.size());
@@ -1346,12 +1410,17 @@ bool SaveGame::saveSav(const std::string& path) const {
         headerCopy.mapSizeX = static_cast<uint16_t>(map_.width);
         headerCopy.mapSizeY = static_cast<uint16_t>(map_.height);
 
+        fixEndian(headerCopy);
+        const OtherData otherLE = toFileOrder(other_);
+        const StuffData stuffLE = toFileOrder(stuff_);
+        const TailData tailLE = toFileOrder(tail_);
+
         // Write header
         file.write(reinterpret_cast<const char*>(&headerCopy), sizeof(SaveGameHeader));
         // Write player data
         file.write(reinterpret_cast<const char*>(players_.data()), sizeof(PlayerData) * NUM_NATIONS);
         // Write other section
-        file.write(reinterpret_cast<const char*>(&other_), sizeof(OtherData));
+        file.write(reinterpret_cast<const char*>(&otherLE), sizeof(OtherData));
         // Write colonies
         if (!dosColonies.empty()) {
             file.write(reinterpret_cast<const char*>(dosColonies.data()), sizeof(DosColonyData) * dosColonies.size());
@@ -1369,14 +1438,14 @@ bool SaveGame::saveSav(const std::string& path) const {
         // Write Indian relations
         file.write(reinterpret_cast<const char*>(dosRelations.data()), sizeof(DosIndianRelationsData) * NUM_INDIAN_NATIONS);
         // Write stuff section
-        file.write(reinterpret_cast<const char*>(&stuff_), sizeof(StuffData));
+        file.write(reinterpret_cast<const char*>(&stuffLE), sizeof(StuffData));
         // Write map dynamically according to map_.width x map_.height
         for (int l = 0; l < 4; ++l) {
             file.write(reinterpret_cast<const char*>(map_.layer[l].data()),
                        static_cast<std::streamsize>(map_.layer[l].size()));
         }
         // Write tail section
-        file.write(reinterpret_cast<const char*>(&tail_), sizeof(TailData));
+        file.write(reinterpret_cast<const char*>(&tailLE), sizeof(TailData));
         // Write trade routes
         file.write(reinterpret_cast<const char*>(dosRoutes.data()), sizeof(TradeRouteData) * MAX_TRADE_ROUTES);
         // Hybrid strategy: append "VCRYEXT\0" trailer only when non-default extensions are active
@@ -1475,29 +1544,29 @@ bool SaveGame::saveVsv(const std::string& path) const {
         sizeof(uint32_t) + sizeof(TradeRouteData) * MAX_TRADE_ROUTES +
         sizeof(uint32_t) + extPayload.size());
 
-    appendBytes(payload, &headerCopy, sizeof(SaveGameHeader));
+    appendFileOrder(payload, headerCopy);
     appendBytes(payload, players_.data(), sizeof(PlayerData) * NUM_NATIONS);
-    appendBytes(payload, &other_, sizeof(OtherData));
+    appendFileOrder(payload, other_);
 
     writeU32LE(payload, static_cast<uint32_t>(colonies_.size()));
     if (!colonies_.empty()) {
-        appendBytes(payload, colonies_.data(), sizeof(ColonyData) * colonies_.size());
+        appendFileOrder(payload, colonies_);
     }
 
     writeU32LE(payload, static_cast<uint32_t>(units_.size()));
     if (!units_.empty()) {
-        appendBytes(payload, units_.data(), sizeof(UnitData) * units_.size());
+        appendFileOrder(payload, units_);
     }
 
-    appendBytes(payload, nations_.data(), sizeof(NationData) * NUM_NATIONS);
+    appendFileOrder(payload, nations_);
 
     writeU32LE(payload, static_cast<uint32_t>(tribes_.size()));
     if (!tribes_.empty()) {
-        appendBytes(payload, tribes_.data(), sizeof(TribeData) * tribes_.size());
+        appendFileOrder(payload, tribes_);
     }
 
-    appendBytes(payload, indianRelations_.data(), sizeof(IndianRelationsData) * NUM_INDIAN_NATIONS);
-    appendBytes(payload, &stuff_, sizeof(StuffData));
+    appendFileOrder(payload, indianRelations_);
+    appendFileOrder(payload, stuff_);
 
     writeU32LE(payload, static_cast<uint32_t>(map_.width));
     writeU32LE(payload, static_cast<uint32_t>(map_.height));
@@ -1505,9 +1574,9 @@ bool SaveGame::saveVsv(const std::string& path) const {
         appendBytes(payload, map_.layer[l].data(), map_.layer[l].size());
     }
 
-    appendBytes(payload, &tail_, sizeof(TailData));
+    appendFileOrder(payload, tail_);
     writeU32LE(payload, static_cast<uint32_t>(MAX_TRADE_ROUTES));
-    appendBytes(payload, tradeRoutes_.data(), sizeof(TradeRouteData) * MAX_TRADE_ROUTES);
+    appendFileOrder(payload, tradeRoutes_);
 
     writeU32LE(payload, static_cast<uint32_t>(extPayload.size()));
     appendBytes(payload, extPayload.data(), extPayload.size());

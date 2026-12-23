@@ -17,10 +17,11 @@ namespace {
 
 // Helper to convert SDL_Color to 32-bit RGBA integer
 inline uint32_t colorToRgba32(const SDL_Color& color) {
-    return static_cast<uint32_t>(color.r) |
+    // SDL_PIXELFORMAT_RGBA32 is a byte order (R,G,B,A), not a numeric layout.
+    return SDL_SwapLE32(static_cast<uint32_t>(color.r) |
           (static_cast<uint32_t>(color.g) << 8) |
           (static_cast<uint32_t>(color.b) << 16) |
-          (static_cast<uint32_t>(color.a) << 24);
+          (static_cast<uint32_t>(color.a) << 24));
 }
 
 SDL_Rect computeMiniMapInteriorRect(int outerScreenX, int outerScreenY, float scaleX, float scaleY, int& outBorderThick) {
@@ -45,7 +46,7 @@ MiniMapWidget& MiniMapWidget::getDefaultMiniMap() {
 MiniMapWidget::MiniMapWidget(Screen& screen, MapViewportWidget& viewport)
     : _screen(screen),
       _viewport(viewport),
-      _pixelBuffer(kInteriorWidth * kInteriorHeight, 0xFF000000) {
+      _pixelBuffer(kInteriorWidth * kInteriorHeight, SDL_SwapLE32(0xFF000000u)) {
 }
 
 MiniMapWidget::MiniMapWidget()

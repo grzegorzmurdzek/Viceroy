@@ -120,6 +120,15 @@ const SoundEffect& Coldig::getSound(SoundId id) const {
     return getSound(static_cast<size_t>(id));
 }
 
+namespace {
+// WAV headers are little-endian regardless of the host.
+void putLE(std::vector<uint8_t>& out, size_t at, uint32_t value, size_t bytes) {
+    for (size_t i = 0; i < bytes; ++i) {
+        out[at + i] = static_cast<uint8_t>(value >> (8 * i));
+    }
+}
+} // namespace
+
 std::vector<uint8_t> Coldig::createWavHeader(uint32_t pcmSize, uint32_t sampleRate, 
                                              uint16_t channels, uint16_t bitsPerSample) {
     std::vector<uint8_t> header(44);
@@ -129,24 +138,24 @@ std::vector<uint8_t> Coldig::createWavHeader(uint32_t pcmSize, uint32_t sampleRa
 
     // RIFF chunk descriptor
     std::memcpy(&header[0], "RIFF", 4);
-    std::memcpy(&header[4], &totalChunkSize, 4);
+    putLE(header, 4, totalChunkSize, 4);
     std::memcpy(&header[8], "WAVE", 4);
 
     // "fmt " subchunk
     std::memcpy(&header[12], "fmt ", 4);
     uint32_t subchunk1Size = 16;
     uint16_t audioFormat = 1; // PCM
-    std::memcpy(&header[16], &subchunk1Size, 4);
-    std::memcpy(&header[20], &audioFormat, 2);
-    std::memcpy(&header[22], &channels, 2);
-    std::memcpy(&header[24], &sampleRate, 4);
-    std::memcpy(&header[28], &byteRate, 4);
-    std::memcpy(&header[32], &blockAlign, 2);
-    std::memcpy(&header[34], &bitsPerSample, 2);
+    putLE(header, 16, subchunk1Size, 4);
+    putLE(header, 20, audioFormat, 2);
+    putLE(header, 22, channels, 2);
+    putLE(header, 24, sampleRate, 4);
+    putLE(header, 28, byteRate, 4);
+    putLE(header, 32, blockAlign, 2);
+    putLE(header, 34, bitsPerSample, 2);
 
     // "data" subchunk
     std::memcpy(&header[36], "data", 4);
-    std::memcpy(&header[40], &pcmSize, 4);
+    putLE(header, 40, pcmSize, 4);
 
     return header;
 }

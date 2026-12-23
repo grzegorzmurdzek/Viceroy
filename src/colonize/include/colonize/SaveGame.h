@@ -10,8 +10,13 @@
 #include <type_traits>
 #include <vector>
 
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
-#error "Colonize::SaveGame requires a little-endian target for packed binary serialization."
+// Files are always little-endian. On big-endian targets the in-memory values stay
+// native (see SaveGameEndian.h) and bitfields are declared in reverse order, so
+// that bit N of the storage unit has the same meaning on every target.
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define COLONIZE_BIG_ENDIAN 1
+#else
+#define COLONIZE_BIG_ENDIAN 0
 #endif
 
 namespace Colonize {
@@ -292,6 +297,19 @@ enum class TerrainTile : uint8_t {
  * Colony report options bitfield.
  */
 struct ColonyReportOptions {
+#if COLONIZE_BIG_ENDIAN
+    uint16_t unused : 6;
+    uint16_t reportRebelMajorities : 1;
+    uint16_t reportSonsOfLibertyMembership : 1;
+    uint16_t reportWhenColonistsTrained : 1;
+    uint16_t reportFoodShortages : 1;
+    uint16_t reportRawMaterialsShortages : 1;
+    uint16_t reportToolsNeededForProduction : 1;
+    uint16_t reportInefficientGovernment : 1;
+    uint16_t reportNewCargosAvailable : 1;
+    uint16_t labelsOnBuildings : 1;
+    uint16_t labelsOnCargoAndTerrain : 1;
+#else
     uint16_t labelsOnCargoAndTerrain : 1;
     uint16_t labelsOnBuildings : 1;
     uint16_t reportNewCargosAvailable : 1;
@@ -303,6 +321,7 @@ struct ColonyReportOptions {
     uint16_t reportSonsOfLibertyMembership : 1;
     uint16_t reportRebelMajorities : 1;
     uint16_t unused : 6;
+#endif
 };
 static_assert(sizeof(ColonyReportOptions) == 2, "ColonyReportOptions must be 2 bytes");
 
@@ -310,6 +329,24 @@ static_assert(sizeof(ColonyReportOptions) == 2, "ColonyReportOptions must be 2 b
  * Game options bitfield.
  */
 struct GameOptions {
+#if COLONIZE_BIG_ENDIAN
+    uint16_t showIndianMoves : 1;
+    uint16_t showForeignMoves : 1;
+    uint16_t cheat : 1;
+    uint16_t fastPieceSlide : 1;
+    uint16_t endOfTurn : 1;
+    uint16_t autosave : 1;
+    uint16_t combatAnalysis : 1;
+    uint16_t waterColorCycling : 1;
+    uint16_t tutorialHints : 1;
+    uint16_t dosRevFlag6 : 1;
+    uint16_t revolutionDefeat : 1;
+    uint16_t revolutionVictory : 1;
+    uint16_t dosRevFlag3 : 1;
+    uint16_t interventionConsidered : 1;
+    uint16_t foreignIntervention : 1;
+    uint16_t revolutionActive : 1;
+#else
     uint16_t revolutionActive : 1;        // Bit 0 (0x01): Revolution declared (DS:0x533a)
     uint16_t foreignIntervention : 1;     // Bit 1 (0x02): Foreign intervention triggered (DS:0x533a)
     uint16_t interventionConsidered : 1;  // Bit 2 (0x04): Intervention considered warning emitted (DS:0x533a)
@@ -326,6 +363,7 @@ struct GameOptions {
     uint16_t cheat : 1;
     uint16_t showForeignMoves : 1;
     uint16_t showIndianMoves : 1;
+#endif
 };
 static_assert(sizeof(GameOptions) == 2, "GameOptions must be 2 bytes");
 
@@ -333,6 +371,24 @@ static_assert(sizeof(GameOptions) == 2, "GameOptions must be 2 bytes");
  * Woodcut event flags.
  */
 struct EventFlags {
+#if COLONIZE_BIG_ENDIAN
+    uint16_t woodcut16 : 1;
+    uint16_t woodcut15 : 1;
+    uint16_t woodcut14 : 1;
+    uint16_t indianRaid : 1;
+    uint16_t colonyDestroyed : 1;
+    uint16_t colonyBurning : 1;
+    uint16_t meetingFellowEuropeans : 1;
+    uint16_t cargoFromTheNewWorld : 1;
+    uint16_t theFountainOfYouth : 1;
+    uint16_t enteringIndianVillage : 1;
+    uint16_t discoveryOfThePacificOcean : 1;
+    uint16_t theIncaNation : 1;
+    uint16_t theAztecEmpire : 1;
+    uint16_t meetingTheNatives : 1;
+    uint16_t buildingAColony : 1;
+    uint16_t discoveryOfTheNewWorld : 1;
+#else
     uint16_t discoveryOfTheNewWorld : 1;
     uint16_t buildingAColony : 1;
     uint16_t meetingTheNatives : 1;
@@ -349,6 +405,7 @@ struct EventFlags {
     uint16_t woodcut14 : 1;
     uint16_t woodcut15 : 1;
     uint16_t woodcut16 : 1;
+#endif
 };
 static_assert(sizeof(EventFlags) == 2, "EventFlags must be 2 bytes");
 
@@ -356,6 +413,16 @@ static_assert(sizeof(EventFlags) == 2, "EventFlags must be 2 bytes");
  * Tutorial hint flags (group 1).
  */
 struct TutorialFlags1 {
+#if COLONIZE_BIG_ENDIAN
+    uint8_t nr19 : 1;
+    uint8_t unk7 : 1;
+    uint8_t nr17 : 1;
+    uint8_t nr16 : 1;
+    uint8_t nr15 : 1;
+    uint8_t unk3 : 1;
+    uint8_t nr14 : 1;
+    uint8_t nr13 : 1;
+#else
     uint8_t nr13 : 1;
     uint8_t nr14 : 1;
     uint8_t unk3 : 1;
@@ -364,6 +431,7 @@ struct TutorialFlags1 {
     uint8_t nr17 : 1;
     uint8_t unk7 : 1;
     uint8_t nr19 : 1;
+#endif
 };
 static_assert(sizeof(TutorialFlags1) == 1, "TutorialFlags1 must be 1 byte");
 
@@ -371,6 +439,16 @@ static_assert(sizeof(TutorialFlags1) == 1, "TutorialFlags1 must be 1 byte");
  * Tutorial hint flags (group 2) and sound options.
  */
 struct TutorialFlags2 {
+#if COLONIZE_BIG_ENDIAN
+    uint8_t nr4 : 1;
+    uint8_t nr3 : 1;
+    uint8_t nr2 : 1;
+    uint8_t nr1 : 1;
+    uint8_t soundEffects : 1;
+    uint8_t eventMusic : 1;
+    uint8_t backgroundMusic : 1;
+    uint8_t howToWin : 1;
+#else
     uint8_t howToWin : 1;
     uint8_t backgroundMusic : 1;
     uint8_t eventMusic : 1;
@@ -379,6 +457,7 @@ struct TutorialFlags2 {
     uint8_t nr2 : 1;
     uint8_t nr3 : 1;
     uint8_t nr4 : 1;
+#endif
 };
 static_assert(sizeof(TutorialFlags2) == 1, "TutorialFlags2 must be 1 byte");
 
@@ -386,6 +465,16 @@ static_assert(sizeof(TutorialFlags2) == 1, "TutorialFlags2 must be 1 byte");
  * Tutorial hint flags (group 3).
  */
 struct TutorialFlags3 {
+#if COLONIZE_BIG_ENDIAN
+    uint8_t nr12 : 1;
+    uint8_t nr11 : 1;
+    uint8_t nr10 : 1;
+    uint8_t nr9 : 1;
+    uint8_t nr8 : 1;
+    uint8_t nr7 : 1;
+    uint8_t nr6 : 1;
+    uint8_t nr5 : 1;
+#else
     uint8_t nr5 : 1;
     uint8_t nr6 : 1;
     uint8_t nr7 : 1;
@@ -394,6 +483,7 @@ struct TutorialFlags3 {
     uint8_t nr10 : 1;
     uint8_t nr11 : 1;
     uint8_t nr12 : 1;
+#endif
 };
 static_assert(sizeof(TutorialFlags3) == 1, "TutorialFlags3 must be 1 byte");
 
@@ -492,6 +582,21 @@ static_assert(sizeof(OtherData) == 24, "OtherData must be 24 bytes");
  * Building flags for a colony.
  */
 struct BuildingFlags {
+#if COLONIZE_BIG_ENDIAN
+    uint32_t capitol : 2;
+    uint32_t rumDistillersHouse : 3;
+    uint32_t tobacconistsHouse : 3;
+    uint32_t weaversHouse : 3;
+    uint32_t printingPress : 2;
+    uint32_t customHouse : 1;
+    uint32_t stables : 1;
+    uint32_t warehouse : 2;
+    uint32_t schoolhouse : 3;
+    uint32_t townHall : 3;
+    uint32_t docks : 3;
+    uint32_t armory : 3;
+    uint32_t stockade : 3;
+#else
     uint32_t stockade : 3;
     uint32_t armory : 3;
     uint32_t docks : 3;
@@ -505,12 +610,21 @@ struct BuildingFlags {
     uint32_t tobacconistsHouse : 3;
     uint32_t rumDistillersHouse : 3;
     uint32_t capitol : 2;
+#endif
     
+#if COLONIZE_BIG_ENDIAN
+    uint16_t unused : 6;
+    uint16_t blacksmithsHouse : 3;
+    uint16_t church : 2;
+    uint16_t carpentersShop : 2;
+    uint16_t furTradersHouse : 3;
+#else
     uint16_t furTradersHouse : 3;
     uint16_t carpentersShop : 2;
     uint16_t church : 2;
     uint16_t blacksmithsHouse : 3;
     uint16_t unused : 6;
+#endif
 };
 static_assert(sizeof(BuildingFlags) == 6, "BuildingFlags must be 6 bytes");
 
@@ -518,6 +632,24 @@ static_assert(sizeof(BuildingFlags) == 6, "BuildingFlags must be 6 bytes");
  * Custom house export settings.
  */
 struct CustomHouseFlags {
+#if COLONIZE_BIG_ENDIAN
+    uint16_t muskets : 1;
+    uint16_t tools : 1;
+    uint16_t tradeGoods : 1;
+    uint16_t coats : 1;
+    uint16_t cloth : 1;
+    uint16_t cigars : 1;
+    uint16_t rum : 1;
+    uint16_t horses : 1;
+    uint16_t silver : 1;
+    uint16_t ore : 1;
+    uint16_t lumber : 1;
+    uint16_t furs : 1;
+    uint16_t cotton : 1;
+    uint16_t tobacco : 1;
+    uint16_t sugar : 1;
+    uint16_t food : 1;
+#else
     uint16_t food : 1;
     uint16_t sugar : 1;
     uint16_t tobacco : 1;
@@ -534,6 +666,7 @@ struct CustomHouseFlags {
     uint16_t tradeGoods : 1;
     uint16_t tools : 1;
     uint16_t muskets : 1;
+#endif
 };
 static_assert(sizeof(CustomHouseFlags) == 2, "CustomHouseFlags must be 2 bytes");
 
@@ -635,8 +768,13 @@ enum class EuropeTransitState : uint8_t {
 struct UnitData {
     uint16_t x, y;
     uint8_t type;                     // UnitType enum
+#if COLONIZE_BIG_ENDIAN
+    uint8_t royalFlags : 4;
+    uint8_t owner : 4;
+#else
     uint8_t owner : 4;                // Nation or Indian nation
     uint8_t royalFlags : 4;           // Non-zero (0xF): Royal Expeditionary Force / Tory allegiance
+#endif
     uint8_t statusFlags;              // Bit 7 (0x80): Damaged flag; Bits 4-6: Transit turns counter; Bits 0-3: flags
     uint8_t moves;                    // Accumulated moves
     int16_t homeSettlementIdx;        // Home Colony (Euro) or Village (Native) index (-1 = none)
@@ -647,12 +785,27 @@ struct UnitData {
     uint8_t europeTransitEncoded;     // 0 = None (on map), 1..5 = static_cast<uint8_t>(EuropeTransitState) + 1
     uint8_t lastMoveDir;              // Last compass movement direction 0..7 (8 = none)
     uint8_t holdsOccupied;            // Number of cargo holds used (0-6)
+#if COLONIZE_BIG_ENDIAN
+    uint8_t cargoItem1 : 4;
+    uint8_t cargoItem0 : 4;
+#else
     uint8_t cargoItem0 : 4;
     uint8_t cargoItem1 : 4;
+#endif
+#if COLONIZE_BIG_ENDIAN
+    uint8_t cargoItem3 : 4;
+    uint8_t cargoItem2 : 4;
+#else
     uint8_t cargoItem2 : 4;
     uint8_t cargoItem3 : 4;
+#endif
+#if COLONIZE_BIG_ENDIAN
+    uint8_t cargoItem5 : 4;
+    uint8_t cargoItem4 : 4;
+#else
     uint8_t cargoItem4 : 4;
     uint8_t cargoItem5 : 4;
+#endif
     uint8_t cargoHold[6];             // Amount in each hold
     uint8_t turnsWorked;
     uint8_t profession;               // Profession enum (or treasure amount * 100)
@@ -913,11 +1066,19 @@ static_assert(std::is_trivially_copyable_v<NationData>, "NationData must be triv
  * Tribe state flags.
  */
 struct TribeState {
+#if COLONIZE_BIG_ENDIAN
+    uint8_t unused : 4;
+    uint8_t scouted : 1;
+    uint8_t capital : 1;
+    uint8_t learned : 1;
+    uint8_t needsBrave : 1;
+#else
     uint8_t needsBrave : 1;           // Bit 0 (0x01): Village lacks a living brave and may spawn 1 replacement (OVL12:155B, 15FE)
     uint8_t learned : 1;              // Visited and learned skill
     uint8_t capital : 1;              // Is tribal capital
     uint8_t scouted : 1;              // Visited by scout
     uint8_t unused : 4;
+#endif
 };
 
 /**
@@ -1057,10 +1218,17 @@ union MapTile {
     __extension__
 #endif
     struct {
+#if COLONIZE_BIG_ENDIAN
+        uint8_t phys : 3;
+        uint8_t water : 1;
+        uint8_t forest : 1;
+        uint8_t tile : 3;
+#else
         uint8_t tile : 3;
         uint8_t forest : 1;
         uint8_t water : 1;
         uint8_t phys : 3;
+#endif
     };
     uint8_t full;
 };
@@ -1115,12 +1283,27 @@ static_assert(offsetof(TailData, mapFeatureSeed) == 0x264, "mapFeatureSeed offse
  * Trade route cargo selection (3 bytes for 6 items, 4 bits each).
  */
 struct TradeRouteCargo {
+#if COLONIZE_BIG_ENDIAN
+    uint8_t item1 : 4;
+    uint8_t item0 : 4;
+#else
     uint8_t item0 : 4;
     uint8_t item1 : 4;
+#endif
+#if COLONIZE_BIG_ENDIAN
+    uint8_t item3 : 4;
+    uint8_t item2 : 4;
+#else
     uint8_t item2 : 4;
     uint8_t item3 : 4;
+#endif
+#if COLONIZE_BIG_ENDIAN
+    uint8_t item5 : 4;
+    uint8_t item4 : 4;
+#else
     uint8_t item4 : 4;
     uint8_t item5 : 4;
+#endif
 
     uint8_t getItem(int slot) const {
         switch (slot) {
@@ -1154,8 +1337,13 @@ struct TradeRouteCargo {
  */
 struct TradeRouteEntry {
     uint16_t destination;             // Colony index or TRADE_ROUTE_DEST_EUROPE (999)
+#if COLONIZE_BIG_ENDIAN
+    uint8_t loadingSize : 4;
+    uint8_t unloadingSize : 4;
+#else
     uint8_t unloadingSize : 4;
     uint8_t loadingSize : 4;
+#endif
     TradeRouteCargo cargo[2];         // 0 for loading, 1 for unloading
     uint8_t padding;
 

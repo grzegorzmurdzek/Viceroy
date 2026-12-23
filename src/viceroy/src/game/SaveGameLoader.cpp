@@ -1,4 +1,5 @@
 #include "SaveGameLoader.h"
+#include "colonize/SaveGameEndian.h"
 
 #include "Dialog.h"
 #include "GameState.h"
@@ -207,6 +208,7 @@ bool readSaveSlotSummary(const std::string& path, SaveSlotSummary& summary) {
         }
         file.seekg(0, std::ios::beg);
         file.read(reinterpret_cast<char*>(&header), sizeof(Colonize::SaveGameHeader));
+        Colonize::fixEndian(header);
         if (!file || std::strncmp(header.signature, "COLONIZE", 8) != 0) {
             return false;
         }

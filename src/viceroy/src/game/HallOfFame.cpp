@@ -1,4 +1,5 @@
 #include "game/HallOfFame.h"
+#include "colonize/SaveGameEndian.h"
 
 #include <algorithm>
 #include <cstring>
@@ -29,6 +30,22 @@ std::string HallOfFame::resolveFilePath(const std::string& assetsPath) {
     return upper.string();
 }
 
+namespace {
+// File <-> host byte order (no-op on little-endian).
+void swapEntry(HallOfFameEntry& e) {
+    using Colonize::le;
+    e.nation = le(e.nation);
+    e.inRevolution = le(e.inRevolution);
+    e.wonIndependence = le(e.wonIndependence);
+    e.year = le(e.year);
+    e.season = le(e.season);
+    e.difficulty = le(e.difficulty);
+    e.score = le(e.score);
+    e.ratingPercent = le(e.ratingPercent);
+    e.rankIndex = le(e.rankIndex);
+}
+} // namespace
+
 bool HallOfFame::loadFromFile(const std::string& filepath) {
     std::ifstream in(filepath, std::ios::binary);
     if (!in.is_open()) {
@@ -43,6 +60,9 @@ bool HallOfFame::loadFromFile(const std::string& filepath) {
         (bytesRead % static_cast<std::streamsize>(sizeof(HallOfFameEntry))) != 0) {
         return false;
     }
+    for (auto& entry : buf) {
+        swapEntry(entry);
+    }
     _entries = buf;
     return true;
 }
@@ -52,7 +72,11 @@ bool HallOfFame::saveToFile(const std::string& filepath) const {
     if (!out.is_open()) {
         return false;
     }
-    out.write(reinterpret_cast<const char*>(_entries.data()),
+    auto wire = _entries;
+    for (auto& entry : wire) {
+        swapEntry(entry);
+    }
+    out.write(reinterpret_cast<const char*>(wire.data()),
               static_cast<std::streamsize>(kFileSize));
     return out.good();
 }

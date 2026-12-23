@@ -355,6 +355,12 @@ private:
     std::unique_ptr<GameState> _pendingLoadedGameState;
 
     SDL_Cursor* _dragMoveCursor = nullptr;
+#ifdef __amigaos__
+    void renderDragCursor(SDL_Renderer* renderer);
+    SDL_Surface* _dragCursorSurface = nullptr;
+    SDL_Texture* _dragCursorTexture = nullptr;
+    bool _dragCursorDrawn = false;
+#endif
     SDL_Cursor* _defaultCursor = nullptr;
     bool _dragArmed = false;
     bool _dragActive = false;

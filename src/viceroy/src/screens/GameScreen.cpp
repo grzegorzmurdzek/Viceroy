@@ -980,6 +980,9 @@ void GameScreen::render(SDL_Renderer *renderer) {
   } else {
     renderModalDialog(renderer, _activeDialog.get());
   }
+#ifdef __amigaos__
+  renderDragCursor(renderer);
+#endif
 }
 
 bool GameScreen::isLocalTurn() const { return true; }
@@ -1762,6 +1765,11 @@ void GameScreen::openCheatToolsMenu(ActionId id) {
 }
 
 void GameScreen::initCursors() {
+#ifdef __amigaos__
+  if (_dragCursorSurface) {
+    return;
+  }
+#endif
   if (_dragMoveCursor) {
     return;
   }
@@ -1807,11 +1815,65 @@ void GameScreen::initCursors() {
     }
   }
 
+#ifdef __amigaos__
+  // Intuition pointers are 16 pixels wide with 3 colours, which mangles this
+  // cursor, so it is drawn by render() instead.
+  _dragCursorSurface = surface;
+#else
   _dragMoveCursor = SDL_CreateColorCursor(surface, 0, 0);
   SDL_FreeSurface(surface);
+#endif
 }
 
+#ifdef __amigaos__
+void GameScreen::renderDragCursor(SDL_Renderer *renderer) {
+  const bool wanted = _dragActive && _dragCursorSurface;
+  if (wanted && !_dragCursorTexture) {
+    _dragCursorTexture =
+        SDL_CreateTextureFromSurface(renderer, _dragCursorSurface);
+  }
+  const bool draw = wanted && _dragCursorTexture;
+  if (draw != _dragCursorDrawn) {
+    SDL_ShowCursor(draw ? SDL_DISABLE : SDL_ENABLE);
+    _dragCursorDrawn = draw;
+  }
+  if (!draw) {
+    return;
+  }
+  int x = 0, y = 0, outputW = 320, outputH = 200;
+  SDL_GetMouseState(&x, &y);
+  SDL_GetRendererOutputSize(renderer, &outputW, &outputH);
+  // the mouse reports window pixels, which differ when the frame is upscaled
+  if (SDL_Window *window = SDL_GetMouseFocus()) {
+    int windowW = outputW, windowH = outputH;
+    SDL_GetWindowSize(window, &windowW, &windowH);
+    if (windowW > 0 && windowH > 0) {
+      x = x * outputW / windowW;
+      y = y * outputH / windowH;
+    }
+  }
+  const int scale = std::max(1, outputH / 200);
+  const SDL_Rect dst{x, y, _dragCursorSurface->w * scale,
+                     _dragCursorSurface->h * scale};
+  SDL_RenderCopy(renderer, _dragCursorTexture, nullptr, &dst);
+}
+#endif
+
 void GameScreen::cleanupCursors() {
+#ifdef __amigaos__
+  if (_dragCursorDrawn) {
+    SDL_ShowCursor(SDL_ENABLE);
+    _dragCursorDrawn = false;
+  }
+  if (_dragCursorTexture) {
+    SDL_DestroyTexture(_dragCursorTexture);
+    _dragCursorTexture = nullptr;
+  }
+  if (_dragCursorSurface) {
+    SDL_FreeSurface(_dragCursorSurface);
+    _dragCursorSurface = nullptr;
+  }
+#endif
   if (_dragActive && _defaultCursor) {
     SDL_SetCursor(_defaultCursor);
   }

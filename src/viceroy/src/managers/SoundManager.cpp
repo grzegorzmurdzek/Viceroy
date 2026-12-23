@@ -1,7 +1,9 @@
 #include "SoundManager.h"
 #include "game/ClientConfig.h"
 #include "game/GameState.h"
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <filesystem>
 #include <cmath>
 #include <algorithm>
@@ -12,6 +14,82 @@
 #endif
 
 namespace Viceroy {
+
+namespace {
+// File names of the Amiga soundtrack; tracks missing there fall back to the PC ones.
+const char* amigaModName(Colonize::MusicId id) {
+    using Id = Colonize::MusicId;
+    switch (id) {
+        case Id::SmokyTune: return "SmokyTune";
+        case Id::Cornwall: return "Cornwall";
+        case Id::ShadyGrove: return "ShadyGrove";
+        case Id::FiddlersDance: return "FiddlersDance";
+        case Id::JineTheCavalry: return "JineTheCavalry";
+        case Id::JoeClark: return "JoeClark";
+        case Id::LittleFiddle: return "LittleFiddle";
+        case Id::BonnyMorn: return "BonnyMorn";
+        case Id::Hornpipe: return "Hornpipe";
+        case Id::YorkFusiliers: return "YorkFusiliers";
+        case Id::RoadToBoston: return "RoadToBoston";
+        case Id::IndependenceWay: return "IndependenceWay";
+        case Id::TheReveille: return "TheReveille";
+        case Id::SuccessfulCampaign: return "SuccessfulCampaign";
+        case Id::MorellisLesson: return "MorellisLesson";
+        case Id::ToArms: return "ToArms";
+        case Id::IndianVictory: return "IndianVictory";
+        case Id::Natives: return "Natives";
+        case Id::Tenochtitlan: return "Tenochtitlan";
+        case Id::PizarroAtCuzco: return "PizarroAtCuzco";
+        default: return nullptr;
+    }
+}
+} // namespace
+
+void SoundManager::modHook(void* self, Uint8* stream, int len) {
+    auto* sm = static_cast<SoundManager*>(self);
+    const int bytes = SDL_AUDIO_BITSIZE(sm->_mixFormat) / 8;
+    const size_t frames = static_cast<size_t>(len / (bytes * sm->_mixChannels));
+    const bool silent = sm->_musicPaused || sm->_musicMuted || frames > sm->_modBuffer.size();
+    if (silent) return; // the mixer has already cleared the stream
+    const int volume = static_cast<int>(sm->_masterVolume * sm->_musicVolume * 128);
+    sm->_modPlayer.render(sm->_modBuffer.data(), frames, sm->_musicLoop, volume);
+    for (size_t i = 0; i < frames; ++i) {
+        for (int ch = 0; ch < sm->_mixChannels; ++ch) {
+            const size_t at = i * sm->_mixChannels + ch;
+            if (bytes == 1) stream[at] = static_cast<Uint8>(sm->_modBuffer[i]);
+            else reinterpret_cast<Sint16*>(stream)[at] = static_cast<Sint16>(sm->_modBuffer[i] * 256);
+        }
+    }
+}
+
+bool SoundManager::startMod(Colonize::MusicId id, bool loop, bool startPaused) {
+    const char* source = std::getenv("VICEROY_MUSIC");
+    const char* dir = std::getenv("VICEROY_MODS");
+    const char* name = amigaModName(id);
+    if (!_initialized || !source || std::string(source) != "amiga" || !dir || !*dir || !name) {
+        return false;
+    }
+    std::string base = dir;
+    if (base.back() != '/' && base.back() != ':') base += '/';
+    base += name;
+    if (!_modPlayer.load(base + ".MOD") && !_modPlayer.load(base + ".mod")) {
+        return false;
+    }
+    Mix_QuerySpec(&_mixFreq, &_mixFormat, &_mixChannels);
+    _modBuffer.assign(8192, 0);
+    _modPlayer.start(_mixFreq);
+    _musicLoop = loop;
+    _musicPlaying = true;
+    _musicPaused = (_musicMuted || startPaused);
+    _currentBpm = 51;
+    _playbackStartTime = SDL_GetTicks();
+    _totalPausedMs = 0;
+    _pauseStartTime = _musicPaused ? _playbackStartTime : 0;
+    _modActive = true;
+    Mix_HookMusic(&SoundManager::modHook, this);
+    std::cerr << "[SoundManager] Amiga module: " << name << std::endl;
+    return true;
+}
 
 SoundManager::SoundManager() = default;
 
@@ -50,16 +128,23 @@ bool SoundManager::initialize() {
     return true;
 }
 
-bool SoundManager::initialize(const std::string& assetsPath) {
+bool SoundManager::initialize(const std::string& assetsDir) {
+    // AmigaOS reads "//" as "parent drawer": join with exactly one separator
+    std::string assetsPath = assetsDir;
+    if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != ':') {
+        assetsPath += '/';
+    }
     std::lock_guard<std::recursive_mutex> lock(_musicMutex);
     if (!initialize()) {
         return false;
     }
 
+    _renderedMusicDir = assetsPath + "MUSIC/";
+
     // 3. Load COLDIG.BIN sound effects archive
-    std::string coldigFile = assetsPath + "/COLDIG.BIN";
+    std::string coldigFile = assetsPath + "COLDIG.BIN";
     if (!std::filesystem::exists(coldigFile)) {
-        coldigFile = assetsPath + "/coldig.bin";
+        coldigFile = assetsPath + "coldig.bin";
     }
 
     if (std::filesystem::exists(coldigFile)) {
@@ -97,9 +182,9 @@ bool SoundManager::initialize(const std::string& assetsPath) {
     }
 
     // 4. Load GSOUND.COL music soundtrack archive
-    std::string gsoundFile = assetsPath + "/GSOUND.COL";
+    std::string gsoundFile = assetsPath + "GSOUND.COL";
     if (!std::filesystem::exists(gsoundFile)) {
-        gsoundFile = assetsPath + "/gsound.col";
+        gsoundFile = assetsPath + "gsound.col";
     }
 
     if (std::filesystem::exists(gsoundFile)) {
@@ -115,7 +200,7 @@ bool SoundManager::initialize(const std::string& assetsPath) {
         setSoundFont(envSf2);
     } else {
         ec.clear();
-        std::string assetSf2 = assetsPath + "/soundfont.sf2";
+        std::string assetSf2 = assetsPath + "soundfont.sf2";
         if (std::filesystem::is_regular_file(assetSf2, ec) && !ec) {
             _defaultSoundFontPath = assetSf2;
             setSoundFont(assetSf2);
@@ -379,6 +464,19 @@ void SoundManager::playMusicLocked(Colonize::MusicId id, bool loop, bool startPa
         return;
     }
 
+    stopMusic(); // the playing Mix_Music reads from _renderedTrack
+    if (startMod(id, loop, startPaused)) {
+        _currentMusicId = id;
+        return;
+    }
+    _renderedTrack.clear();
+    std::ifstream rendered(_renderedMusicDir + std::to_string(static_cast<int>(id)) + ".WAV",
+                           std::ios::binary);
+    if (rendered) {
+        _renderedTrack.assign(std::istreambuf_iterator<char>(rendered),
+                              std::istreambuf_iterator<char>());
+    }
+
     auto midi = _gsound.createStandardMidi(id);
     playMidiLocked(midi, loop, 51, startPaused);
     _currentMusicId = _musicPlaying ? id : Colonize::MusicId::None;
@@ -413,7 +511,8 @@ void SoundManager::playMidiLocked(const std::vector<uint8_t>& midiBuffer, bool l
     }
 
     // 1. Try SDL_mixer standard cross-platform MIDI loader first (Linux, Windows, or custom SF2)
-    SDL_RWops* rw = SDL_RWFromConstMem(_currentMidiBuffer.data(), static_cast<int>(_currentMidiBuffer.size()));
+    const std::vector<uint8_t>& source = _renderedTrack.empty() ? _currentMidiBuffer : _renderedTrack;
+    SDL_RWops* rw = SDL_RWFromConstMem(source.data(), static_cast<int>(source.size()));
     if (rw) {
         _currentMixMusic = Mix_LoadMUS_RW(rw, 1);
         if (_currentMixMusic) {
@@ -526,8 +625,10 @@ void SoundManager::stopMusic() {
     _nativeTrackLength = 0.0;
 
     if (_initialized) {
+        Mix_HookMusic(nullptr, nullptr); // waits for the audio thread
         Mix_HaltMusic();
     }
+    _modActive = false;
     if (_currentMixMusic) {
         Mix_FreeMusic(_currentMixMusic);
         _currentMixMusic = nullptr;
@@ -610,6 +711,9 @@ bool SoundManager::isMusicPlaying() const {
         }
     }
 #endif
+    if (_modActive) {
+        return !_modPlayer.finished();
+    }
     if (_currentMixMusic) {
         return Mix_PlayingMusic() != 0;
     }

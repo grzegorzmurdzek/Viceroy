@@ -1,3 +1,5 @@
+#include <cstdlib>
+#include <exception>
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -16,6 +18,8 @@
 #include "TextCache.h"
 #include "AssetManager.h"
 #include "SoundManager.h"
+#include "platform_amiga_settings.h"
+#include "platform_amiga_upscale.h"
 #include "game/AssetSetup.h"
 #include "game/ClientConfig.h"
 #include "game/OptionRegistry.h"
@@ -26,7 +30,25 @@
 constexpr int SCREEN_WIDTH = 640;
 constexpr int SCREEN_HEIGHT = 400;
 
+#ifdef __amigaos__
+unsigned long __stack = 1000000;
+#endif
+
 int main(int argc, char** argv) {
+#ifdef __amigaos__
+    // abort() would leave the SDL audio task running in unloaded code (guru)
+    std::set_terminate([] {
+        try {
+            if (auto e = std::current_exception()) std::rethrow_exception(e);
+        } catch (const std::exception& error) {
+            std::cerr << "Unhandled error: " << error.what() << std::endl;
+            std::cout << "Unhandled error: " << error.what() << std::endl;
+        } catch (...) {
+        }
+        SDL_Quit();
+        std::exit(20);
+    });
+#endif
     // Parse arguments for assets path, extension directories, config path, and window resolution
     std::string cliAssetsPath;
     std::string vsvSavesPathOverride;
@@ -36,8 +58,14 @@ int main(int argc, char** argv) {
     int windowHeight = SCREEN_HEIGHT;
     bool cliResolutionOverride = false;
 
-    for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
+    std::vector<std::string> args;
+#ifdef __amigaos__
+    // Settings written by ViceroyConfig; real command line arguments override them
+    args = Viceroy::amigaSettingsArguments("PROGDIR:viceroy-amiga.cfg");
+#endif
+    args.insert(args.end(), argv + 1, argv + argc);
+
+    for (const std::string& arg : args) {
         if (arg == "--native" || arg == "--1x" || arg == "--320x200") {
             windowWidth = 320;
             windowHeight = 200;
@@ -74,7 +102,7 @@ int main(int argc, char** argv) {
         std::cerr << "Warning: Could not load client config from " << resolvedConfigPath << std::endl;
     }
     std::string assetsPath = clientConfig.resolveAssetsPath(cliAssetsPath);
-    if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != '\\') {
+    if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != ':' && assetsPath.back() != '\\') {
         assetsPath += '/';
     }
     if (!cliResolutionOverride) {
@@ -168,7 +196,7 @@ int main(int argc, char** argv) {
             assetsPath = setupRes.resolvedAssetsPath;
         }
 
-        if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != '\\') {
+        if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != ':' && assetsPath.back() != '\\') {
             assetsPath += '/';
         }
     }
@@ -200,10 +228,20 @@ int main(int argc, char** argv) {
     if (clientConfig.isVSyncEnabled()) {
         rendererFlags |= SDL_RENDERER_PRESENTVSYNC;
     }
-    SDL_Renderer* renderer = SDL_CreateRenderer(window, -1, rendererFlags);
+    SDL_Renderer* renderer = nullptr;
+#ifdef __amigaos__
+    renderer = Viceroy::amigaCreateUpscaledRenderer(window);
+#endif
+    if (renderer == nullptr) {
+        renderer = SDL_CreateRenderer(window, -1, rendererFlags);
+    }
     if (renderer == nullptr) {
         // Fallback without VSYNC if driver fails
         renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED);
+    }
+    if (renderer == nullptr) {
+        // Targets without any accelerated driver (e.g. AmigaOS)
+        renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_SOFTWARE);
     }
     if (renderer == nullptr) {
         std::cerr << "Error during renderer creation: " << SDL_GetError() << std::endl;
@@ -355,6 +393,11 @@ int main(int argc, char** argv) {
                 textCache->clear();
             }
             
+#ifdef __amigaos__
+            if (event.type == SDL_WINDOWEVENT) {
+                Viceroy::amigaInvalidateUpscaled();
+            }
+#endif
             Viceroy::ScreenResult result = screenManager.handleEvent(event);
             if (result == Viceroy::ScreenResult::Exit) {
                 running = false;
@@ -372,6 +415,9 @@ int main(int argc, char** argv) {
         // Render
         if (running) {
             screenManager.render(renderer);
+#ifdef __amigaos__
+            if (!Viceroy::amigaPresentUpscaled(window, renderer))
+#endif
             SDL_RenderPresent(renderer);
         }
         
@@ -379,6 +425,12 @@ int main(int argc, char** argv) {
         if (frameElapsed < TARGET_FRAME_MS) {
             SDL_Delay(TARGET_FRAME_MS - frameElapsed);
         }
+#ifdef __amigaos__
+        else {
+            // Always sleep a little, or slow frames starve every other program.
+            SDL_Delay(5);
+        }
+#endif
     }
 
     if (windowSizeDirty) {

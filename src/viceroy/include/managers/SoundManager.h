@@ -1,5 +1,6 @@
 #pragma once
 
+#include "platform_amiga_mod.h"
 #include <string>
 #include <vector>
 #include <array>
@@ -240,6 +241,18 @@ private:
     // SDL_mixer music
     Mix_Music* _currentMixMusic = nullptr;
     std::vector<uint8_t> _currentMidiBuffer;
+    // Optional pre-rendered soundtrack (<assets>/MUSIC/<MusicId>.WAV), used
+    // instead of MIDI on targets without a synth.
+    std::string _renderedMusicDir;
+    std::vector<uint8_t> _renderedTrack;
+    // Amiga soundtrack (VICEROY_MUSIC=amiga, VICEROY_MODS=<drawer>)
+    static void modHook(void* self, Uint8* stream, int len);
+    bool startMod(Colonize::MusicId id, bool loop, bool startPaused);
+    ModPlayer _modPlayer;
+    std::vector<int8_t> _modBuffer;
+    bool _modActive = false;
+    int _mixFreq = 22050, _mixChannels = 1;
+    Uint16 _mixFormat = AUDIO_S8;
 
     // Volume settings
     float _masterVolume = 1.0f;

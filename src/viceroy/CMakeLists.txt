@@ -42,6 +42,7 @@ endif()
 add_library(viceroy_lib STATIC
     src/widgets/Dialog.cpp
     src/rendering/DialogRenderer.cpp
+    src/rendering/LoadingScreen.cpp
     src/managers/FontManager.cpp
     src/widgets/GameMenu.cpp
     src/widgets/MapViewportWidget.cpp

@@ -128,7 +128,8 @@ bool SoundManager::initialize() {
     return true;
 }
 
-bool SoundManager::initialize(const std::string& assetsDir) {
+bool SoundManager::initialize(const std::string& assetsDir,
+                              const std::function<void(float)>& onProgress) {
     // AmigaOS reads "//" as "parent drawer": join with exactly one separator
     std::string assetsPath = assetsDir;
     if (!assetsPath.empty() && assetsPath.back() != '/' && assetsPath.back() != ':') {
@@ -174,6 +175,9 @@ bool SoundManager::initialize(const std::string& assetsDir) {
                     SDL_RWops* rw = SDL_RWFromConstMem(_sfxWavBuffers.back().data(), static_cast<int>(_sfxWavBuffers.back().size()));
                     Mix_Chunk* chunk = Mix_LoadWAV_RW(rw, 1);
                     _sfxChunks.push_back(chunk);
+                    if (onProgress) {
+                        onProgress(static_cast<float>(i + 1) / _coldig.soundCount());
+                    }
                 }
             }
         } catch (const std::exception& e) {

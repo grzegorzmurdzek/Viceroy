@@ -57,7 +57,8 @@ public:
      * @param assetsPath Directory containing game assets.
      * @return True if initialized.
      */
-    bool initialize(const std::string& assetsPath);
+    bool initialize(const std::string& assetsPath,
+                    const std::function<void(float)>& onProgress = {});
 
     /**
      * Load an arbitrary GSOUND.COL soundtrack file.

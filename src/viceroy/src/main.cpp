@@ -20,6 +20,7 @@
 #include "SoundManager.h"
 #include "platform_amiga_settings.h"
 #include "platform_amiga_upscale.h"
+#include "LoadingScreen.h"
 #include "game/AssetSetup.h"
 #include "game/ClientConfig.h"
 #include "game/OptionRegistry.h"
@@ -269,12 +270,37 @@ int main(int argc, char** argv) {
         return failStartup("Could not load default palette from " + assetsPath);
     }
 
+    // Slow machines: show progress instead of an empty window while loading.
+    std::unique_ptr<Viceroy::LoadingScreen> loading;
+    Uint32 loadStart = SDL_GetTicks();
+    auto progress = [&](int percent, const char* next) {
+#ifdef __amigaos__
+        if (!loading) {
+            return;
+        }
+        std::cout << "[Load] " << (SDL_GetTicks() - loadStart) << " ms: " << next << std::endl;
+        SDL_PumpEvents();
+        loading->draw(percent);
+        if (!Viceroy::amigaPresentUpscaled(window, renderer))
+            SDL_RenderPresent(renderer);
+#else
+        (void)percent;
+        (void)next;
+#endif
+    };
+#ifdef __amigaos__
+    loading = std::make_unique<Viceroy::LoadingScreen>(renderer, assetsPath, fontManager);
+#endif
+    progress(5, "game data");
+
     // Load structured game data once (merging *.EXT overlays) and share with all screens.
     // Dialogs and labels are now sourced from this parsed data.
     auto gameData = std::make_shared<Colonize::GameData>();
     if (!gameData->load(assetsPath, extOptions)) {
         return failStartup("Could not load required game data from " + assetsPath);
     }
+
+    progress(20, "texts");
 
     Viceroy::DialogManager dialogManager;
     dialogManager.loadFromTextFile(gameData->getGameText());
@@ -307,12 +333,25 @@ int main(int argc, char** argv) {
     // Create shared text cache for rendered text textures
     auto textCache = std::make_shared<Viceroy::TextCache>();
 
+    progress(30, "sound");
+
     // Create and initialize sound manager (COLDIG.BIN sound effects and music)
     Viceroy::SoundManager soundManager;
-    if (!soundManager.initialize(assetsPath)) {
+    // Converting the sound effects is most of the loading time: move the bar along.
+    int shown = 30;
+    const auto soundProgress = [&](float done) {
+        const int percent = 30 + static_cast<int>(done * 60.0f);
+        if (percent >= shown + 3) {
+            shown = percent;
+            progress(percent, "sound effects");
+        }
+    };
+    if (!soundManager.initialize(assetsPath, soundProgress)) {
         std::cerr << "Warning: Could not initialize sound manager from " << assetsPath << std::endl;
     }
     soundManager.syncFromClientConfig(clientConfig);
+
+    progress(92, "screens");
 
     // Register declarative Viceroy options
     Viceroy::OptionRegistry optionRegistry;
@@ -346,6 +385,8 @@ int main(int argc, char** argv) {
         screenManager.pushScreen(std::make_unique<Viceroy::OpeningCinematicScreen>());
     }
     screenManager.applyPendingTransitions();
+    progress(100, "done");
+    loading.reset();
 
     // Main loop
     bool running = true;

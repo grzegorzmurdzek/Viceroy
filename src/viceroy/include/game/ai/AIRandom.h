@@ -1,5 +1,6 @@
 #pragma once
 
+#include "game/RandomSeed.h"
 #include <cstdint>
 #include <deque>
 #include <random>
@@ -42,7 +43,7 @@ public:
  */
 class StdRandomSource final : public IAIRandomSource {
 public:
-    explicit StdRandomSource(uint32_t seed = std::random_device{}())
+    explicit StdRandomSource(uint32_t seed = Viceroy::randomSeed())
         : rng_(seed) {}
 
     void reseed(uint32_t seed) { rng_.seed(seed); }

@@ -14,7 +14,7 @@ void AssetManager::initialize(SDL_Renderer* renderer, const std::string& assetsP
     _assetsPath = assetsPath;
     
     // Ensure path ends with separator
-    if (!_assetsPath.empty() && _assetsPath.back() != '/') {
+    if (!_assetsPath.empty() && _assetsPath.back() != '/' && _assetsPath.back() != ':') {
         _assetsPath += '/';
     }
 

@@ -1,3 +1,4 @@
+#include "game/RandomSeed.h"
 #include "game/mapgen/TribePlacementSystem.h"
 #include "game/NativeSystem.h"
 #include "game/UnitActionSystem.h"
@@ -553,7 +554,7 @@ TribePlacementResult TribePlacementSystem::populateTribes(
         return result;
     }
 
-    std::mt19937 rng(seed.has_value() ? *seed : std::random_device{}());
+    std::mt19937 rng(seed.has_value() ? *seed : Viceroy::randomSeed());
 
     clearExistingTribalState(state);
     initializeIndianRelations(state, gameData, rng);

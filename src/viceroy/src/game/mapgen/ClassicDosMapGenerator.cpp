@@ -1,3 +1,4 @@
+#include "game/RandomSeed.h"
 #include "game/mapgen/ClassicDosMapGenerator.h"
 #include "game/GameState.h"
 #include "game/mapgen/MapPostProcessor.h"
@@ -139,7 +140,7 @@ MapGenParams ClassicDosMapGenerator::createRandomParams(
     int height,
     std::optional<uint32_t> seed
 ) const {
-    std::mt19937 rng(seed.has_value() ? *seed : std::random_device{}());
+    std::mt19937 rng(seed.has_value() ? *seed : Viceroy::randomSeed());
 
     const int lm = randRange(rng, 0, 3);
     const int lf = randRange(rng, 0, 3);
@@ -174,7 +175,7 @@ void ClassicDosMapGenerator::generate(
     const int h = std::clamp(params.height, Colonize::MIN_MAP_HEIGHT, Colonize::MAX_MAP_HEIGHT);
     const uint32_t resolvedSeed = seed.has_value()
         ? *seed
-        : (params.seed.has_value() ? *params.seed : std::random_device{}());
+        : (params.seed.has_value() ? *params.seed : Viceroy::randomSeed());
 
     state.resizeMap(w, h);
 

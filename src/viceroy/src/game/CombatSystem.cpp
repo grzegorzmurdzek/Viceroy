@@ -1,3 +1,4 @@
+#include "game/RandomSeed.h"
 #include "game/CombatSystem.h"
 #include "game/NativeSystem.h"
 #include "game/MovementSystem.h"
@@ -848,8 +849,7 @@ CombatResult CombatSystem::resolveCombat(
     if (forceAttackerWin.has_value()) {
         result.attackerWon = forceAttackerWin.value();
     } else {
-        static std::random_device rd;
-        static std::mt19937 gen(rd());
+                static std::mt19937 gen(Viceroy::randomSeed());
         std::uniform_real_distribution<float> dis(0.0f, 1.0f);
         result.attackerWon = (dis(gen) < odds.attackerWinProbability);
     }

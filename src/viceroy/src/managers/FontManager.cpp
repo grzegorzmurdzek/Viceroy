@@ -6,7 +6,7 @@ namespace Viceroy {
 void FontManager::setAssetsPath(const std::string& path) {
     _assetsPath = path;
     // Ensure path ends with separator
-    if (!_assetsPath.empty() && _assetsPath.back() != '/') {
+    if (!_assetsPath.empty() && _assetsPath.back() != '/' && _assetsPath.back() != ':') {
         _assetsPath += '/';
     }
 }

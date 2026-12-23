@@ -1,3 +1,4 @@
+#include <filesystem>
 #include "screens/WoodcutScreen.h"
 #include "AssetManager.h"
 #include "PaletteConstants.h"
@@ -53,7 +54,7 @@ void WoodcutScreen::onEnter() {
             }
             if (!entry) {
                 Colonize::TextParser parser;
-                fallbackFile = parser.parseFileWithCompanionExt(getAssetsPath() + "/WOODCUT.TXT");
+                fallbackFile = parser.parseFileWithCompanionExt((std::filesystem::path(getAssetsPath()) / "WOODCUT.TXT").string());
                 entry = fallbackFile.getEntry("WOODCUT");
             }
             const int id = static_cast<int>(_eventType);

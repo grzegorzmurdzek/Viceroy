@@ -1,3 +1,4 @@
+#include "game/RandomSeed.h"
 #include "game/NewGameSetupSystem.h"
 #include "game/FogOfWarSystem.h"
 #include "game/MovementSystem.h"
@@ -26,7 +27,7 @@ void NewGameSetupSystem::initializeEconomyAndRecruits(
     const Colonize::GameData& gameData,
     std::optional<uint32_t> seed
 ) {
-    std::mt19937 rng(seed.has_value() ? *seed : std::random_device{}());
+    std::mt19937 rng(seed.has_value() ? *seed : Viceroy::randomSeed());
 
     // 1. European Market Volumes (600..999) and Starting Commodity Prices (@CARGO)
     for (int c = 0; c < Colonize::NUM_CARGO_TYPES; ++c) {
@@ -139,7 +140,7 @@ std::array<SDL_Point, Colonize::NUM_NATIONS> NewGameSetupSystem::assignStartingS
     bool isAmericaMap,
     std::optional<uint32_t> seed
 ) {
-    std::mt19937 rng(seed.has_value() ? *seed : std::random_device{}());
+    std::mt19937 rng(seed.has_value() ? *seed : Viceroy::randomSeed());
 
     int humanNation = state.getHumanPlayerIndex();
     if (humanNation < 0 || humanNation >= Colonize::NUM_NATIONS) {

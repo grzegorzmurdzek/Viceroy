@@ -772,7 +772,7 @@ void NewGameScreen::completeSetup() {
     if (isAmericaMap) {
         Colonize::Map americaMap;
         std::string mapPath = getAssetsPath();
-        if (!mapPath.empty() && mapPath.back() != '/' && mapPath.back() != '\\') {
+        if (!mapPath.empty() && mapPath.back() != '/' && mapPath.back() != ':' && mapPath.back() != '\\') {
             mapPath += '/';
         }
         mapPath += "AMER2.MP";

@@ -23,7 +23,7 @@ std::string toLowerAscii(std::string value) {
 
 std::string joinAssetPath(const std::string& assetsPath, const std::string& filename) {
     std::string fullPath = assetsPath;
-    if (!fullPath.empty() && fullPath.back() != '/' && fullPath.back() != '\\') {
+    if (!fullPath.empty() && fullPath.back() != '/' && fullPath.back() != ':' && fullPath.back() != '\\') {
         fullPath += '/';
     }
     fullPath += filename;

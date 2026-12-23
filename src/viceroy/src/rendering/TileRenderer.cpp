@@ -8,6 +8,7 @@
 #include "colonize/SpriteSheet.h"
 #include "colonize/PhysSprites.h"
 #include <algorithm>
+#include <cmath>
 
 namespace Viceroy {
 

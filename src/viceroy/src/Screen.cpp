@@ -1340,7 +1340,7 @@ ScreenResult ScreenManager::handleEvent(const SDL_Event& event) {
     }
 
     SDL_Event translated = event;
-    auto translatePoint = [&](int& x, int& y) {
+    auto translatePoint = [&](Sint32& x, Sint32& y) {
         if (_displayMetrics.windowWidth > 0 && _displayMetrics.windowHeight > 0 &&
             (_displayMetrics.windowWidth != _displayMetrics.outputWidth ||
              _displayMetrics.windowHeight != _displayMetrics.outputHeight)) {

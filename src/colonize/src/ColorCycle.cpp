@@ -16,7 +16,9 @@ bool ColorCycle::loadFromStream(std::istream& stream) {
     }
 
     _bands.clear();
-    const size_t bandCount = std::min<size_t>(raw.count, 8);
+    // The count is little-endian in the file, whatever the host is.
+    const auto* bytes = reinterpret_cast<const uint8_t*>(&raw);
+    const size_t bandCount = std::min<size_t>(bytes[0] | (bytes[1] << 8), 8);
     for (size_t i = 0; i < bandCount; ++i) {
         ColorCycleEntry entry = raw.entries[i];
         if (entry.length == 0 ||

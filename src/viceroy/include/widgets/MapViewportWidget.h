@@ -152,6 +152,17 @@ private:
     uint8_t getLayer1Byte(int tileX, int tileY) const;
     int getTerrainTileIndex(uint8_t terrainByte, int tileY) const;
 
+    void redrawTilesToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                             const std::vector<std::pair<int, int>>& tiles);
+    bool updateChangedTiles(SDL_Renderer* renderer, AssetManager& assetManager,
+                            const CachedSpriteSheet& terrain, const CachedSpriteSheet* phys);
+    void rememberMapContents();
+    uint32_t tileSignature(int tileX, int tileY) const;
+    std::vector<uint32_t> _tileSignature;
+    std::vector<std::pair<int, int>> _occupiedTiles;
+    const void* _builtState = nullptr;
+    bool _builtHidden = false;
+    int _builtNation = -1;
     void buildMasterMapTexture(SDL_Renderer* renderer, AssetManager& assetManager);
     void renderTileBaseAndFeaturesToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
                                            const CachedSpriteSheet& terrain, const CachedSpriteSheet* phys,

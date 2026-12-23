@@ -551,6 +551,10 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
         _masterMapWidth = mapW;
         _masterMapHeight = mapH;
     }
+    else if (updateChangedTiles(renderer, assetManager, *terrain, phys.get())) {
+        _mapDirty = false;
+        return;
+    }
     const size_t tileTotal = static_cast<size_t>(mapW) * static_cast<size_t>(mapH);
     _tileHasCycling.assign(tileTotal, 0);
     _tileCycleGen.assign(tileTotal, 0);
@@ -689,7 +693,87 @@ void MapViewportWidget::buildMasterMapTexture(SDL_Renderer* renderer, AssetManag
     std::fill(_tileCycleGen.begin(), _tileCycleGen.end(), assetManager.getWaterColorCycleGeneration());
 
     SDL_SetRenderTarget(renderer, prevTarget);
+    rememberMapContents();
     _mapDirty = false;
+}
+
+// Redrawing the whole map takes seconds on slow CPUs, so after a move only the
+// tiles whose inputs changed (and their neighbours, for blending) are redrawn.
+void MapViewportWidget::rememberMapContents() {
+    const int mapW = gameState().getMapWidth();
+    const int mapH = gameState().getMapHeight();
+    _tileSignature.resize(static_cast<size_t>(mapW) * static_cast<size_t>(mapH));
+    for (int y = 0; y < mapH; ++y) {
+        for (int x = 0; x < mapW; ++x) {
+            _tileSignature[static_cast<size_t>(y) * mapW + x] = tileSignature(x, y);
+        }
+    }
+    _occupiedTiles.clear();
+    for (const auto& tribe : gameState().getTribes()) _occupiedTiles.emplace_back(tribe.x, tribe.y);
+    for (const auto& colony : gameState().getColonies()) _occupiedTiles.emplace_back(colony.x, colony.y);
+    _builtState = &gameState();
+    _builtHidden = _showHiddenTerrain;
+    _builtNation = gameState().getHumanPlayerIndex();
+}
+
+uint32_t MapViewportWidget::tileSignature(int tileX, int tileY) const {
+    uint32_t signature = 0;
+    for (int layer = 0; layer < 4; ++layer) {
+        signature = (signature << 8) | gameState().getTile(layer, tileX, tileY).full;
+    }
+    return signature;
+}
+
+bool MapViewportWidget::updateChangedTiles(SDL_Renderer* renderer, AssetManager& assetManager,
+                                           const CachedSpriteSheet& terrain, const CachedSpriteSheet* phys) {
+    const int mapW = gameState().getMapWidth();
+    const int mapH = gameState().getMapHeight();
+    const size_t tileTotal = static_cast<size_t>(mapW) * static_cast<size_t>(mapH);
+    if (_tileSignature.size() != tileTotal || _tileHasCycling.size() != tileTotal ||
+        _builtState != &gameState() || _builtHidden != _showHiddenTerrain ||
+        _builtNation != gameState().getHumanPlayerIndex()) {
+        return false;
+    }
+
+    std::vector<uint8_t> marked(tileTotal, 0);
+    auto markAround = [&](int cx, int cy) {
+        for (int y = std::max(0, cy - 1); y <= std::min(mapH - 1, cy + 1); ++y) {
+            for (int x = std::max(0, cx - 1); x <= std::min(mapW - 1, cx + 1); ++x) {
+                marked[static_cast<size_t>(y) * mapW + x] = 1;
+            }
+        }
+    };
+    for (int y = 0; y < mapH; ++y) {
+        for (int x = 0; x < mapW; ++x) {
+            if (_tileSignature[static_cast<size_t>(y) * mapW + x] != tileSignature(x, y)) markAround(x, y);
+        }
+    }
+    // villages and colonies can change without the map layers changing
+    const int nation = gameState().getHumanPlayerIndex();
+    const uint8_t playerMask = nation >= 0 ? static_cast<uint8_t>(0x10 << nation) : 0;
+    auto markIfSeen = [&](int x, int y) {
+        if (x < 0 || y < 0 || x >= mapW || y >= mapH) return;
+        if (_showHiddenTerrain || nation < 0 || (gameState().getTile(3, x, y).full & playerMask)) markAround(x, y);
+    };
+    for (const auto& [x, y] : _occupiedTiles) markIfSeen(x, y);
+    for (const auto& tribe : gameState().getTribes()) markIfSeen(tribe.x, tribe.y);
+    for (const auto& colony : gameState().getColonies()) markIfSeen(colony.x, colony.y);
+
+    std::vector<std::pair<int, int>> tiles;
+    for (int y = 0; y < mapH; ++y) {
+        for (int x = 0; x < mapW; ++x) {
+            if (marked[static_cast<size_t>(y) * mapW + x]) tiles.emplace_back(x, y);
+        }
+    }
+    if (tiles.size() > tileTotal / 3) {
+        return false; // e.g. a different game was loaded
+    }
+    redrawTilesToMaster(renderer, assetManager, tiles);
+    for (const auto& [x, y] : tiles) {
+        _tileHasCycling[static_cast<size_t>(y) * mapW + x] = computeTileHasCycling(x, y, terrain, phys) ? 1 : 0;
+    }
+    rememberMapContents();
+    return true;
 }
 
 void MapViewportWidget::refreshVisibleCyclingTiles(SDL_Renderer* renderer, AssetManager& assetManager,
@@ -716,6 +800,11 @@ void MapViewportWidget::refreshVisibleCyclingTiles(SDL_Renderer* renderer, Asset
         }
     }
 
+    redrawTilesToMaster(renderer, assetManager, staleTiles);
+}
+
+void MapViewportWidget::redrawTilesToMaster(SDL_Renderer* renderer, AssetManager& assetManager,
+                                            const std::vector<std::pair<int, int>>& staleTiles) {
     if (staleTiles.empty()) {
         return;
     }
@@ -727,6 +816,8 @@ void MapViewportWidget::refreshVisibleCyclingTiles(SDL_Renderer* renderer, Asset
         return;
     }
 
+    const int mapW = gameState().getMapWidth();
+    const uint64_t curGen = assetManager.getWaterColorCycleGeneration();
     const int humanNation = gameState().getHumanPlayerIndex();
     const uint8_t playerMask = (humanNation >= 0) ? static_cast<uint8_t>(0x10 << humanNation) : 0;
     const auto* gd = gameState().getGameData() ? gameState().getGameData() : _screen.getGameData().get();

@@ -40,10 +40,52 @@ const char* amigaModName(Colonize::MusicId id) {
         case Id::Natives: return "Natives";
         case Id::Tenochtitlan: return "Tenochtitlan";
         case Id::PizarroAtCuzco: return "PizarroAtCuzco";
+        case Id::DutchAnthem: return "Col30"; // same melody as the PC track
         default: return nullptr;
     }
 }
+
+#ifdef __amigaos__
+// SDL's floating point resampler takes seconds per effect set on 68k: the
+// source is 8-bit mono, so interpolate to the device format with integers.
+Mix_Chunk* convertEffect(const std::vector<uint8_t>& pcm, uint32_t rate,
+                         std::vector<uint8_t>& out) {
+    int frequency = 0, channels = 0;
+    Uint16 format = 0;
+    if (!Mix_QuerySpec(&frequency, &format, &channels) || format != AUDIO_S16SYS ||
+        frequency <= 0 || rate == 0 || pcm.empty()) {
+        return nullptr;
+    }
+    const uint32_t step = static_cast<uint32_t>((static_cast<uint64_t>(rate) << 16) / frequency);
+    if (step == 0) {
+        return nullptr;
+    }
+    const size_t frames = static_cast<size_t>((static_cast<uint64_t>(pcm.size()) << 16) / step);
+    out.resize(frames * channels * sizeof(Sint16));
+    Sint16* target = reinterpret_cast<Sint16*>(out.data());
+    size_t index = 0;
+    uint32_t fraction = 0;
+    for (size_t i = 0; i < frames; ++i) {
+        const int a = static_cast<int>(pcm[index]) - 128;
+        const int b = index + 1 < pcm.size() ? static_cast<int>(pcm[index + 1]) - 128 : a;
+        const Sint16 value = static_cast<Sint16>(a * 256 + (((b - a) * static_cast<int>(fraction >> 8))));
+        for (int c = 0; c < channels; ++c) {
+            *target++ = value;
+        }
+        fraction += step;
+        index += fraction >> 16;
+        fraction &= 0xFFFF;
+    }
+    return Mix_QuickLoad_RAW(out.data(), static_cast<Uint32>(out.size()));
+}
+#endif
 } // namespace
+
+Colonize::MusicId SoundManager::menuMusic() {
+    const char* source = std::getenv("VICEROY_MUSIC");
+    return source && std::string(source) == "amiga" ? Colonize::MusicId::BonnyMorn
+                                                    : Colonize::MusicId::Tenochtitlan;
+}
 
 void SoundManager::modHook(void* self, Uint8* stream, int len) {
     auto* sm = static_cast<SoundManager*>(self);
@@ -167,6 +209,10 @@ bool SoundManager::initialize(const std::string& assetsDir,
 
                 for (size_t i = 0; i < _coldig.soundCount(); ++i) {
                     const auto& sfx = _coldig.getSound(i);
+#ifdef __amigaos__
+                    _sfxWavBuffers.emplace_back();
+                    Mix_Chunk* chunk = convertEffect(sfx.pcmData, sfx.sampleRate, _sfxWavBuffers.back());
+#else
                     auto header = Colonize::Coldig::createWavHeader(static_cast<uint32_t>(sfx.pcmData.size()), sfx.sampleRate);
                     std::vector<uint8_t> wavData = std::move(header);
                     wavData.insert(wavData.end(), sfx.pcmData.begin(), sfx.pcmData.end());
@@ -174,6 +220,7 @@ bool SoundManager::initialize(const std::string& assetsDir,
                     _sfxWavBuffers.push_back(std::move(wavData));
                     SDL_RWops* rw = SDL_RWFromConstMem(_sfxWavBuffers.back().data(), static_cast<int>(_sfxWavBuffers.back().size()));
                     Mix_Chunk* chunk = Mix_LoadWAV_RW(rw, 1);
+#endif
                     _sfxChunks.push_back(chunk);
                     if (onProgress) {
                         onProgress(static_cast<float>(i + 1) / _coldig.soundCount());

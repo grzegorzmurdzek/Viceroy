@@ -37,7 +37,12 @@ using MusicStreamCallback = std::function<void(float* outputStereo, size_t frame
 class SoundManager {
 public:
     static constexpr size_t MAX_VOICES = 16;
+#ifdef __amigaos__
+    // Paula cannot play more, and every mixed sample costs CPU time
+    static constexpr int DEFAULT_SAMPLE_RATE = 22050;
+#else
     static constexpr int DEFAULT_SAMPLE_RATE = 44100;
+#endif
 
     SoundManager();
     ~SoundManager();
@@ -57,6 +62,9 @@ public:
      * @param assetsPath Directory containing game assets.
      * @return True if initialized.
      */
+    /** Main menu tune: the Amiga soundtrack has its own choice. */
+    static Colonize::MusicId menuMusic();
+
     bool initialize(const std::string& assetsPath,
                     const std::function<void(float)>& onProgress = {});
 

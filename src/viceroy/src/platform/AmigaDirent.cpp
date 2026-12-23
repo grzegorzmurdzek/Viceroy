@@ -9,7 +9,7 @@
 // The wrapper moves the name down to where libstdc++ looks. Code that reads
 // d_name through libnix's own header must therefore not call readdir(); this
 // project only uses std::filesystem.
-#ifdef __amigaos__
+#if defined(__amigaos__) && !defined(__MORPHOS__) // MorphOS libstdc++ reads d_name correctly
 
 #include <cstddef>
 #include <cstring>

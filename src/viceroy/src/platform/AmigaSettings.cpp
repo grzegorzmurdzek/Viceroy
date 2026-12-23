@@ -26,8 +26,10 @@ std::vector<std::string> amigaSettingsArguments(const char* path) {
         if (key == "assets") args.push_back("--assets=" + value);
         else if (key == "size") args.push_back(value == "640" ? "--2x" : value == "960" ? "--3x" : "--native");
         else if (key == "modeid") SDL_setenv("SDL_OS3_MODEID", value.c_str(), 1);
+#ifndef __MORPHOS__ // MorphOS has its own SDL2: leave the driver choice to it
         else if (key == "audio") // SDL keeps its own environment here; fall back to Paula without AHI
             SDL_setenv("SDL_AUDIODRIVER", value == "ahi" ? "ahi,paula" : "paula", 1);
+#endif
         else if (key == "music") setenv("VICEROY_MUSIC", value.c_str(), 1);
         else if (key == "mods") setenv("VICEROY_MODS", value.c_str(), 1);
     }

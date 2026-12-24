@@ -41,6 +41,7 @@ public:
     void onExit() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
+    uint64_t animationStamp() override { return 0; }
     void render(SDL_Renderer* renderer) override;
 
     static std::string getAnimationFilename(int seriesNum);

@@ -116,6 +116,11 @@ void EuropeScreen::setTopBarMessage(const std::string &msg, uint8_t paletteIdx,
   _topBarMessageTimer = duration;
 }
 
+uint64_t EuropeScreen::animationStamp() {
+  // the message disappears on a timer
+  return Screen::animationStamp() + (_topBarMessage.empty() ? 0 : 1ull << 32);
+}
+
 ScreenResult EuropeScreen::update(float deltaTime) {
   if (_topBarMessageTimer > 0.0f) {
     _topBarMessageTimer -= deltaTime;

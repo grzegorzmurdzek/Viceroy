@@ -34,6 +34,7 @@ public:
     void onEnter() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
+    uint64_t animationStamp() override { return _isFullySigned ? Screen::animationStamp() : 0; }
     void render(SDL_Renderer* renderer) override;
 
     static std::string getLetterAssetPath(char c);

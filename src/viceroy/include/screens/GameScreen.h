@@ -73,6 +73,7 @@ public:
     void onResume() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
+    uint64_t animationStamp() override;
     void render(SDL_Renderer* renderer) override;
     bool isResponsiveFullWindow() const override { return true; }
     

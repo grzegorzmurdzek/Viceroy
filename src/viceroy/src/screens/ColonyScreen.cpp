@@ -391,6 +391,17 @@ void ColonyScreen::onEnter() {
   }
 }
 
+uint64_t ColonyScreen::animationStamp() {
+  uint64_t stamp = Screen::animationStamp();
+  if (_assetManager) {
+    stamp += static_cast<uint64_t>(_assetManager->getWaterColorCycleGeneration()) << 32;
+  }
+  if (_changeFlashElapsed < kChangeButtonFlashInterval) {
+    stamp += 1ull << 63;
+  }
+  return stamp;
+}
+
 ScreenResult ColonyScreen::update(float deltaTime) {
   if (_gameState && _assetManager) {
     _assetManager->updateWaterColorCycle(

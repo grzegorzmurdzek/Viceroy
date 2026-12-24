@@ -19,6 +19,7 @@
 #include "AssetManager.h"
 #include "SoundManager.h"
 #include "platform_amiga_settings.h"
+#include "platform_amiga_sleep.h"
 #include "platform_amiga_upscale.h"
 #include "LoadingScreen.h"
 #include "game/AssetSetup.h"
@@ -417,6 +418,11 @@ int main(int argc, char** argv) {
     Uint32 lastTime = SDL_GetTicks();
     
     constexpr Uint32 TARGET_FRAME_MS = 16; // ~60 FPS cap fallback
+#ifdef __amigaos__
+    int pendingFrames = 2; // frames still to draw
+    uint64_t shownStamp = 0;
+    const Viceroy::Screen* shownScreen = nullptr;
+#endif
     while (running && screenManager.hasScreens()) {
         Uint32 frameStart = SDL_GetTicks();
         float deltaTime = std::min((frameStart - lastTime) / 1000.0f, 0.1f);
@@ -425,6 +431,9 @@ int main(int argc, char** argv) {
         // Process events
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
+#ifdef __amigaos__
+            pendingFrames = 2;
+#endif
             if (event.type == SDL_QUIT) {
                 running = false;
                 break;
@@ -477,7 +486,26 @@ int main(int argc, char** argv) {
         }
 
         // Render
+#ifdef __amigaos__
+        // A turn based game: drawing the same picture again only takes the
+        // processor away from everything else.
         if (running) {
+            auto* top = screenManager.getCurrentScreen();
+            const uint64_t stamp = top ? top->animationStamp() : 0;
+            if (stamp == 0) {
+                pendingFrames = 2; // and once more when the animation is over
+            } else if (stamp != shownStamp || top != shownScreen) {
+                pendingFrames = std::max(pendingFrames, 1);
+            }
+            shownStamp = stamp;
+            shownScreen = top;
+        }
+        const bool drawing = running && pendingFrames > 0;
+        if (drawing) {
+            --pendingFrames;
+#else
+        if (running) {
+#endif
 #ifdef __amigaos__
             if (Viceroy::amigaLargeFrame()) {
                 // only the map screen itself is drawn at the window size
@@ -506,13 +534,17 @@ int main(int argc, char** argv) {
         }
         
         Uint32 frameElapsed = SDL_GetTicks() - frameStart;
+#ifdef __amigaos__
+        if (drawing) {
+            // a short precise pause; after a slow frame still a little one, or
+            // the game would leave nothing to programs of lower priority
+            Viceroy::amigaSleep(frameElapsed < TARGET_FRAME_MS ? TARGET_FRAME_MS - frameElapsed : 2);
+        } else {
+            SDL_Delay(TARGET_FRAME_MS); // nothing to show: the coarse pause will do
+        }
+#else
         if (frameElapsed < TARGET_FRAME_MS) {
             SDL_Delay(TARGET_FRAME_MS - frameElapsed);
-        }
-#ifdef __amigaos__
-        else {
-            // Always sleep a little, or slow frames starve every other program.
-            SDL_Delay(5);
         }
 #endif
     }

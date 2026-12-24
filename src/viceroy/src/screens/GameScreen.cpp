@@ -938,14 +938,55 @@ ScreenResult GameScreen::update(float deltaTime) {
   return ScreenResult::Continue;
 }
 
+uint64_t GameScreen::animationStamp() {
+  // update() stops early behind a dialog or an open menu: nothing moves then
+  if (!_activeDialog && !_menu.isOpen() &&
+      (_combatAnim.active || _aiPlayback.active || isUnitMoveAnimating() ||
+       _processingAutoMoves || gameState().hasPendingNewWorldDiscovery())) {
+    return 0;
+  }
+  uint64_t stamp = 1469598103934665603ull;
+  auto add = [&stamp](uint64_t value) {
+    stamp = (stamp ^ value) * 1099511628211ull;
+  };
+  auto addFloat = [&add](float value) {
+    add(static_cast<uint64_t>(static_cast<int64_t>(value * 1024.0f)));
+  };
+  addFloat(_mapViewport.getScrollTileX());
+  addFloat(_mapViewport.getScrollTileY());
+  addFloat(_mapViewport.getVisibleTilesW());
+  add(_mapViewport.isSelectionBlinkVisible());
+  if (const auto *assetManager = getAssetManager()) {
+    add(assetManager->getWaterColorCycleGeneration());
+  }
+  add(_dragActive);
+  add(_menu.isOpen());
+  add(reinterpret_cast<uintptr_t>(_activeDialog.get()));
+  add(std::hash<std::string>{}(_activeStatusMessage));
+  return stamp | 1;
+}
+
 void GameScreen::render(SDL_Renderer *renderer) {
 #ifdef __amigaos__
-  // large frame: map and interface cover everything, and painting the background
-  // at window size alone took most of the frame time
-  if (amigaLargeFrame()) {
-    _renderer = renderer;
-  } else {
-    Screen::render(renderer);
+  // The map covers most of the background and painting all of it is slow: the
+  // wood is only needed behind the menu bar and the side panel.
+  auto paintBackgroundEdges = [this, renderer] {
+    for (const SDL_Rect &strip : {SDL_Rect{0, 0, 240, 8}, SDL_Rect{240, 0, 80, 200}}) {
+      SDL_RenderSetClipRect(renderer, &strip);
+      renderBackground(renderer);
+    }
+    SDL_RenderSetClipRect(renderer, nullptr);
+  };
+  _renderer = renderer;
+  // with a large frame this happens later, in the 320x200 layer
+  if (!amigaLargeFrame()) {
+    int width = 320, height = 200;
+    getScreenSize(width, height);
+    if (width == 320 && height == 200) {
+      paintBackgroundEdges();
+    } else {
+      Screen::render(renderer);
+    }
   }
 #else
   Screen::render(renderer);
@@ -988,12 +1029,7 @@ void GameScreen::render(SDL_Renderer *renderer) {
     fullMetrics = layers->swapDisplayMetrics(
         ScreenManager::computeDisplayMetrics(320, 200, 320, 200, 0, false));
     getScreenSize(screenWidth, screenHeight);
-    // the wood behind the menu bar and the side panel only
-    for (const SDL_Rect &strip : {SDL_Rect{0, 0, 240, 8}, SDL_Rect{240, 0, 80, 200}}) {
-      SDL_RenderSetClipRect(renderer, &strip);
-      renderBackground(renderer);
-    }
-    SDL_RenderSetClipRect(renderer, nullptr);
+    paintBackgroundEdges();
   }
 #endif
   _sidePanel.render(renderer);

@@ -123,6 +123,14 @@ public:
     virtual ScreenResult update(float /*deltaTime*/) { return ScreenResult::Continue; }
     
     /**
+     * What the picture depends on besides input, for hosts that only draw when
+     * something changes: draw again when the value differs. 0 means the screen
+     * is animating and wants every frame. The default covers still screens with
+     * highlights that flash twice a second.
+     */
+    virtual uint64_t animationStamp() { return 1 + SDL_GetTicks() / 500; }
+    
+    /**
      * Render the screen.
      * Base implementation clears screen and renders background.
      * Override in subclasses and call Screen::render(renderer) first.

@@ -13,7 +13,7 @@ int MapCameraController::getNativeTileSize(int zoomLevel) const {
 }
 
 float MapCameraController::getNativeTileSizeFloat(float zoomLevel) const {
-    const float clamped = std::clamp(zoomLevel, 0.0f, 3.0f);
+    const float clamped = std::clamp(zoomLevel, -1.0f, 3.0f);
     return 16.0f / std::pow(2.0f, clamped);
 }
 
@@ -48,8 +48,10 @@ void MapCameraController::setViewportMetrics(int screenWidth, int screenHeight, 
     const SDL_Rect vp = getViewportRect(screenWidth, screenHeight, safeScaleX, safeScaleY);
     _viewportWidthPx = vp.w;
     _viewportHeightPx = vp.h;
-    _mapScaleX = safeScaleX;
-    _mapScaleY = safeScaleY;
+    _uiScaleX = safeScaleX;
+    _uiScaleY = safeScaleY;
+    _mapScaleX = safeScaleX * _tileFactor;
+    _mapScaleY = safeScaleY * _tileFactor;
 }
 
 SDL_Rect MapCameraController::getViewportRect(int screenWidth, int screenHeight, float scaleX, float scaleY) const {
@@ -66,8 +68,8 @@ SDL_Rect MapCameraController::getViewportRect(int screenWidth, int screenHeight,
 
 SDL_Rect MapCameraController::getViewportRect(int screenWidth, int screenHeight) const {
     return getViewportRect(screenWidth, screenHeight,
-                           _mapScaleX > 0.0f ? _mapScaleX : 0.0f,
-                           _mapScaleY > 0.0f ? _mapScaleY : 0.0f);
+                           _uiScaleX > 0.0f ? _uiScaleX : 0.0f,
+                           _uiScaleY > 0.0f ? _uiScaleY : 0.0f);
 }
 
 void MapCameraController::clampScroll(int zoomLevel, int mapWidth, int mapHeight) {
@@ -125,9 +127,9 @@ void MapCameraController::changeZoomLevel(int oldZoom, int newZoom, int anchorSc
 
 void MapCameraController::changeZoomLevelFloat(float oldZoom, float newZoom, int anchorScreenX, int anchorScreenY,
                                                int screenWidth, int screenHeight, int mapWidth, int mapHeight) {
-    const float clampedZoomLevel = std::clamp(newZoom, 0.0f, 3.0f);
-    setViewportMetrics(screenWidth, screenHeight, _mapScaleX, _mapScaleY);
-    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight, _mapScaleX, _mapScaleY);
+    const float clampedZoomLevel = std::clamp(newZoom, -1.0f, 3.0f);
+    setViewportMetrics(screenWidth, screenHeight, _uiScaleX, _uiScaleY);
+    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight, _uiScaleX, _uiScaleY);
 
     int anchorX = anchorScreenX;
     int anchorY = anchorScreenY;
@@ -162,7 +164,7 @@ bool MapCameraController::screenPointToMapTile(int screenX, int screenY, int& ti
 bool MapCameraController::screenPointToMapTileFloat(int screenX, int screenY, int& tileX, int& tileY,
                                                     float zoomLevel, int screenWidth, int screenHeight,
                                                     int mapWidth, int mapHeight) const {
-    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight, _mapScaleX, _mapScaleY);
+    const SDL_Rect viewportRect = getViewportRect(screenWidth, screenHeight, _uiScaleX, _uiScaleY);
     if (screenX < viewportRect.x || screenX >= viewportRect.x + viewportRect.w ||
         screenY < viewportRect.y || screenY >= viewportRect.y + viewportRect.h) {
         return false;
@@ -195,7 +197,7 @@ void MapCameraController::updateAutoScrollFloat(float deltaTime, float zoomLevel
         return;
     }
 
-    setViewportMetrics(screenWidth, screenHeight, _mapScaleX, _mapScaleY);
+    setViewportMetrics(screenWidth, screenHeight, _uiScaleX, _uiScaleY);
     const int edgeThreshold = std::max(4, static_cast<int>(std::lround(1.0f * std::max(_mapScaleX, 1.0f))));
     float deltaX = 0.0f;
     float deltaY = 0.0f;

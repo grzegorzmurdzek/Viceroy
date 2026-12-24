@@ -62,6 +62,7 @@ private:
     void renderImpl(SDL_Renderer* renderer, AssetManager& assetManager, FontManager* fontManager);
 public:
 
+    void stepZoom(int direction);
     void changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY);
     void centerOnTile(int tileX, int tileY);
     void centerOnSelectedTile();

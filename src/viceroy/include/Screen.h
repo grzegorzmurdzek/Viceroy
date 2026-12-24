@@ -650,6 +650,12 @@ public:
                                                 int configuredUiScale,
                                                 bool crtAspect = false);
     const DisplayMetrics& getDisplayMetrics() const { return _displayMetrics; }
+    // for drawing one layer at another size; put the returned value back afterwards
+    DisplayMetrics swapDisplayMetrics(const DisplayMetrics& metrics) {
+        const DisplayMetrics previous = _displayMetrics;
+        _displayMetrics = metrics;
+        return previous;
+    }
     void refreshDisplayMetrics();
     void applyDisplayConfig();
     void setDisplayConfigCallback(std::function<void(const ClientConfig&)> callback) {

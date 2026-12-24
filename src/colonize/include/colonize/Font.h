@@ -4,6 +4,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include "MadsPack.h"
 
 namespace Colonize {
@@ -30,6 +31,7 @@ struct RenderedText {
     int height = 0;
     int advanceWidth = 0;
     int lineHeight = 0;
+    int pixelScale = 1; // pixels holds width*pixelScale x height*pixelScale
     std::vector<RenderedTextLine> lines;
 };
 
@@ -40,6 +42,9 @@ struct TextRenderOptions {
     std::optional<int> maxWidth;
     bool wrap = false;
     int spaceWidth = 0;
+    // Above 1: smooth letters at this many pixels per font pixel. The layout
+    // stays that of the original font.
+    int smoothScale = 1;
 };
 
 class Font {
@@ -79,12 +84,24 @@ public:
 private:
     std::vector<uint8_t> decodeCharacter(char c, size_t& dataOffset) const;
 
+    void drawSmoothGlyph(RenderedText& out, char c, int x, int y,
+                         const TextRenderOptions& options) const;
+
     uint8_t _maxHeight;
     uint8_t _maxWidth;
+    bool _smoothable = false; // false for fonts drawn mostly in the shadow colour
+    // rows of the original font, and one width factor for all smooth letters
+    void measureSmooth();
+    int _baseline = 0;  // first row below the capitals
+    int _capRows = 0;   // height of H
+    int _xRows = 0;     // height of x
+    bool _capitalsOnly = false;
+    float _widen = 1.0f; // master width factor relative to the cap height scale
     std::array<uint8_t, MAX_CHARS> _charWidths;
     std::array<uint32_t, MAX_CHARS> _charOffsets;
     std::vector<uint8_t> _charData;
     std::array<std::vector<uint8_t>, MAX_CHARS> _cachedGlyphs;
+    mutable std::unordered_map<int, std::vector<uint8_t>> _smoothGlyphs; // coverage by (scale, char)
 };
 
 } // namespace Colonize

@@ -58,6 +58,9 @@ public:
     void setFilePath(const std::string& path) { _filePath = path; }
 
     // 0 = Auto/Fit, 1..4 = explicit UI multiplier
+    // not saved: tile size relative to the interface, set at startup
+    float getMapTileFactor() const { return _mapTileFactor; }
+    void setMapTileFactor(float factor) { _mapTileFactor = factor; }
     int getUiScale() const { return _uiScale; }
     void setUiScale(int scale);
 
@@ -142,6 +145,7 @@ public:
 
 private:
     std::string _filePath;
+    float _mapTileFactor = 1.0f;
     int _uiScale = 0;
     bool _fullscreen = false;
     int _windowWidth = 640;

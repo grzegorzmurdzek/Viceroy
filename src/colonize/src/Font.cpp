@@ -1,7 +1,10 @@
 #include "colonize/Font.h"
 #include "colonize/utils.h"
+#include "SmoothGlyphs.h"
 #include <stdexcept>
 #include <cstring>
+#include <cctype>
+#include <cmath>
 #include <algorithm>
 
 namespace Colonize {
@@ -235,6 +238,16 @@ Font::Font(const MadsPack& madsPack) {
             _cachedGlyphs[i] = decodeCharacter(static_cast<char>(i), dataOffset);
         }
     }
+
+    size_t text = 0, shadow = 0;
+    for (const auto& glyph : _cachedGlyphs) {
+        for (const uint8_t value : glyph) {
+            text += value == 0x0F;
+            shadow += value == 0x08;
+        }
+    }
+    _smoothable = text > shadow;
+    if (_smoothable) measureSmooth();
 }
 
 int Font::calculateBpp(int charWidth) {
@@ -286,7 +299,10 @@ RenderedText Font::renderText(const std::string& text, const TextRenderOptions& 
         return rendered;
     }
 
-    rendered.pixels.assign(static_cast<size_t>(rendered.width) * rendered.height, transparentPixel());
+    const int smooth = _smoothable ? std::max(1, options.smoothScale) : 1;
+    rendered.pixelScale = smooth;
+    rendered.pixels.assign(static_cast<size_t>(rendered.width) * rendered.height * smooth * smooth,
+                           transparentPixel());
 
     for (size_t lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
         const WrappedLine& line = lines[lineIndex];
@@ -308,6 +324,12 @@ RenderedText Font::renderText(const std::string& text, const TextRenderOptions& 
             int pixelWidth = getCharPixelWidth(c);
             int charWidth = getCharWidth(c);
             if (pixelWidth == 0 || charWidth == 0) {
+                continue;
+            }
+
+            if (smooth > 1) {
+                drawSmoothGlyph(rendered, c, currentX, currentY, options);
+                currentX += charWidth;
                 continue;
             }
 
@@ -357,6 +379,149 @@ RenderedText Font::renderText(const std::string& text, const TextRenderOptions& 
     }
 
     return rendered;
+}
+
+namespace {
+struct Ink { int minX = 999, maxX = -1, minY = 999, maxY = -1, shadowX = 999, shadowY = 999; };
+Ink inkOf(const std::vector<uint8_t>& glyph, int width) {
+    Ink ink;
+    for (size_t i = 0; width > 0 && i < glyph.size(); ++i) {
+        const int col = static_cast<int>(i % width), row = static_cast<int>(i / width);
+        if (glyph[i] == 0x08) {
+            ink.shadowX = std::min(ink.shadowX, col);
+            ink.shadowY = std::min(ink.shadowY, row);
+        } else if (glyph[i] != 0xFF && glyph[i] != 0x00) {
+            ink.minX = std::min(ink.minX, col);
+            ink.maxX = std::max(ink.maxX, col);
+            ink.minY = std::min(ink.minY, row);
+            ink.maxY = std::max(ink.maxY, row);
+        }
+    }
+    return ink;
+}
+} // namespace
+
+void Font::measureSmooth() {
+    const Ink capital = inkOf(getCharacterPixels('H'), getCharPixelWidth('H'));
+    const Ink small = inkOf(getCharacterPixels('x'), getCharPixelWidth('x'));
+    if (capital.maxY < 0) {
+        _smoothable = false;
+        return;
+    }
+    _baseline = capital.maxY + 1;
+    _capRows = _baseline - capital.minY;
+    _xRows = small.maxY < 0 ? _capRows : _baseline - small.minY;
+
+    // some fonts draw their small letters as capitals
+    const Ink a = inkOf(getCharacterPixels('a'), getCharPixelWidth('a'));
+    _capitalsOnly = a.maxY >= 0 && _baseline - a.minY >= _capRows;
+
+    // one factor for the whole font keeps the stroke weight even
+    const auto& h = SmoothGlyphs::kMasters['H' - SmoothGlyphs::kFirst];
+    std::vector<float> factors;
+    for (const char c : std::string("abcdeghknopqsuvxyzABCDEGHKNOPRSUVXYZ")) {
+        const Ink ink = inkOf(getCharacterPixels(c), getCharPixelWidth(c));
+        if (ink.maxX < 0) continue;
+        const char shape = _capitalsOnly ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+        const auto& m = SmoothGlyphs::kMasters[shape - SmoothGlyphs::kFirst];
+        const float natural = static_cast<float>(m.width) * _capRows / h.height;
+        factors.push_back((ink.maxX - ink.minX + 1) / natural);
+    }
+    if (!factors.empty()) {
+        std::nth_element(factors.begin(), factors.begin() + factors.size() / 2, factors.end());
+        _widen = factors[factors.size() / 2];
+    }
+}
+
+// Every smooth letter uses the same vertical scale, baseline and x-height, and
+// the same width factor; the original letter only says where it goes.
+void Font::drawSmoothGlyph(RenderedText& out, char c, int x, int y,
+                           const TextRenderOptions& options) const {
+    const auto& glyph = getCharacterPixels(c);
+    const int pixelWidth = getCharPixelWidth(c);
+    const int scale = out.pixelScale;
+    const int code = static_cast<unsigned char>(c);
+    const Ink ink = inkOf(glyph, pixelWidth);
+    if (ink.maxX < 0 || code < SmoothGlyphs::kFirst || code > SmoothGlyphs::kLast) return;
+
+    const int shape = _capitalsOnly ? std::toupper(code) : code;
+    const auto& master = SmoothGlyphs::kMasters[shape - SmoothGlyphs::kFirst];
+    const auto& h = SmoothGlyphs::kMasters['H' - SmoothGlyphs::kFirst];
+    const auto& small = SmoothGlyphs::kMasters['x' - SmoothGlyphs::kFirst];
+    // rows above the baseline: up to the x-height and above it scale separately
+    auto rows = [&](int above) {
+        const float x = static_cast<float>(small.above), cap = static_cast<float>(h.above);
+        const float value = above <= x
+            ? above * _xRows / x
+            : _xRows + (above - x) * (_capRows - _xRows) / (cap - x);
+        return static_cast<int>(std::lround((_baseline - value) * scale));
+    };
+    const int top = rows(master.above);
+    const int boxH = std::max(1, rows(master.above - master.height) - top);
+    const float unit = static_cast<float>(_capRows * scale) / h.height;
+    // never wider than the room the original letter has
+    const int room = std::max(1, static_cast<int>(getCharWidth(c))) * scale;
+    // stay close to the original letter's width, so that spacing remains even
+    const int inked = (ink.maxX - ink.minX + 1) * scale;
+    const int natural = static_cast<int>(std::lround(master.width * unit * _widen));
+    // shadowed fonts have a column to spare: without it they look thin and loose
+    const int target = inked + (ink.shadowX < pixelWidth ? scale * 2 / 3 : 0);
+    int boxW = std::clamp(natural, target * 9 / 10, target * 11 / 10);
+    if (master.width * 3 < master.height) {
+        boxW = std::min(boxW, std::max(scale, natural)); // I, l: a bar, not a block
+    }
+    boxW = std::clamp(boxW, 1, room);
+
+    auto& coverage = _smoothGlyphs[scale * 256 + code];
+    if (coverage.empty()) {
+        coverage.assign(static_cast<size_t>(boxW) * boxH, 0);
+        const uint8_t* src = SmoothGlyphs::kPixels + master.offset;
+        // box filter from the master glyph
+        for (int row = 0; row < boxH; ++row) {
+            const int y0 = row * master.height / boxH;
+            const int y1 = std::max(y0 + 1, (row + 1) * master.height / boxH);
+            for (int col = 0; col < boxW; ++col) {
+                const int x0 = col * master.width / boxW;
+                const int x1 = std::max(x0 + 1, (col + 1) * master.width / boxW);
+                int sum = 0;
+                for (int sy = y0; sy < y1; ++sy)
+                    for (int sx = x0; sx < x1; ++sx) sum += src[sy * master.width + sx];
+                int value = sum / ((y1 - y0) * (x1 - x0));
+                // steeper edges: small letters would look washed out
+                value = std::clamp((value - 128) * 3 / 2 + 140, 0, 255);
+                coverage[static_cast<size_t>(row) * boxW + col] = static_cast<uint8_t>(value);
+            }
+        }
+    }
+
+    const int outW = out.width * scale;
+    const int outH = out.height * scale;
+    auto paint = [&](int left, int top, RGBA colour) {
+        for (int row = 0; row < boxH; ++row) {
+            const int dy = top + row;
+            if (dy < 0 || dy >= outH) continue;
+            for (int col = 0; col < boxW; ++col) {
+                const int dx = left + col;
+                const int alpha = coverage[static_cast<size_t>(row) * boxW + col] * colour.a / 255;
+                if (dx < 0 || dx >= outW || alpha == 0) continue;
+                RGBA& dst = out.pixels[static_cast<size_t>(dy) * outW + dx];
+                const int below = dst.a * (255 - alpha) / 255;
+                const int total = alpha + below;
+                dst.r = static_cast<uint8_t>((colour.r * alpha + dst.r * below) / total);
+                dst.g = static_cast<uint8_t>((colour.g * alpha + dst.g * below) / total);
+                dst.b = static_cast<uint8_t>((colour.b * alpha + dst.b * below) / total);
+                dst.a = static_cast<uint8_t>(total);
+            }
+        }
+    };
+    // centred over the original letter's ink
+    const int left = x * scale + std::max(0, ((ink.minX + ink.maxX + 1) * scale - boxW) / 2);
+    const int glyphTop = y * scale + top;
+    if (ink.shadowX < pixelWidth && options.shadowColor.a) {
+        paint(left + (ink.shadowX - ink.minX) * scale, glyphTop + (ink.shadowY - ink.minY) * scale,
+              options.shadowColor);
+    }
+    paint(left, glyphTop, options.textColor);
 }
 
 int Font::measureTextWidth(const std::string& text, int spaceWidth) const {

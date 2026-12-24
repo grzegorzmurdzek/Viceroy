@@ -35,6 +35,11 @@ public:
     static std::vector<Colonize::MusicId> getPool(MusicContext context);
 
     /**
+     * Restrict every pool to the tracks `filter` accepts; nullptr for all.
+     */
+    void setFilter(bool (*filter)(Colonize::MusicId)) { _filter = filter; }
+
+    /**
      * Reset per-pool history and override flags.
      */
     void reset();
@@ -53,6 +58,7 @@ private:
 
     MusicContext _lastContext = MusicContext::Colonial;
     bool _manualOverride = false;
+    bool (*_filter)(Colonize::MusicId) = nullptr;
     std::mt19937 _rng;
 };
 

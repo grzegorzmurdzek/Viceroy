@@ -1,3 +1,4 @@
+#include "TextBlit.h"
 #include "RenderUtils.h"
 
 #include <algorithm>
@@ -365,7 +366,7 @@ int drawText(SDL_Renderer* renderer,
         }
 
         SDL_Rect dstRect = {startX, y, cached->width, cached->height};
-        SDL_RenderCopy(renderer, cached->texture, nullptr, &dstRect);
+        copyText(renderer, cached->texture, nullptr, &dstRect);
         return cached->height;
     }
 
@@ -382,7 +383,7 @@ int drawText(SDL_Renderer* renderer,
         return 0;
     }
 
-    SDL_Texture* texture = SDLUtil::createTextureFromRenderedText(renderer, renderedText);
+    SDL_Texture* texture = createTextTexture(renderer, *font, text, renderOptions, renderedText);
     if (!texture) {
         return 0;
     }
@@ -397,7 +398,7 @@ int drawText(SDL_Renderer* renderer,
     }
 
     SDL_Rect dstRect = {startX, y, scaledTextWidth, scaledTextHeight};
-    SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+    copyText(renderer, texture, nullptr, &dstRect);
 
     if (textCache) {
         CachedTextEntry entry;

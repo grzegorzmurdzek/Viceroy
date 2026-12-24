@@ -1,4 +1,7 @@
 #include "screens/GameScreen.h"
+#ifdef __amigaos__
+#include "platform_amiga_upscale.h"
+#endif
 
 #include "ExplorationSystem.h"
 #include "FogOfWarSystem.h"
@@ -797,6 +800,12 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
   case SDLK_F12:
     openRuntimeToolsDialog();
     break;
+  case SDLK_z:
+    dispatch(Action::fromShortcut(ActionId::ZoomIn));
+    break;
+  case SDLK_x:
+    dispatch(Action::fromShortcut(ActionId::ZoomOut));
+    break;
   case SDLK_RETURN:
   case SDLK_KP_ENTER:
   case SDLK_c: {
@@ -930,7 +939,17 @@ ScreenResult GameScreen::update(float deltaTime) {
 }
 
 void GameScreen::render(SDL_Renderer *renderer) {
+#ifdef __amigaos__
+  // large frame: map and interface cover everything, and painting the background
+  // at window size alone took most of the frame time
+  if (amigaLargeFrame()) {
+    _renderer = renderer;
+  } else {
+    Screen::render(renderer);
+  }
+#else
   Screen::render(renderer);
+#endif
 
   int screenWidth = 320;
   int screenHeight = 200;
@@ -960,6 +979,23 @@ void GameScreen::render(SDL_Renderer *renderer) {
     }
   }
 
+#ifdef __amigaos__
+  // large frame: the interface is drawn at 320x200 and enlarged over the map
+  ScreenManager *layers = amigaLargeFrame() ? getScreenManager() : nullptr;
+  DisplayMetrics fullMetrics;
+  if (layers) {
+    amigaOverlayBegin(renderer);
+    fullMetrics = layers->swapDisplayMetrics(
+        ScreenManager::computeDisplayMetrics(320, 200, 320, 200, 0, false));
+    getScreenSize(screenWidth, screenHeight);
+    // the wood behind the menu bar and the side panel only
+    for (const SDL_Rect &strip : {SDL_Rect{0, 0, 240, 8}, SDL_Rect{240, 0, 80, 200}}) {
+      SDL_RenderSetClipRect(renderer, &strip);
+      renderBackground(renderer);
+    }
+    SDL_RenderSetClipRect(renderer, nullptr);
+  }
+#endif
   _sidePanel.render(renderer);
   _menu.render(renderer);
 
@@ -974,6 +1010,14 @@ void GameScreen::render(SDL_Renderer *renderer) {
              getColor(PaletteIndex::BrightYellow), FontType::Tiny,
              TextAlign::Center);
   }
+
+#ifdef __amigaos__
+  if (layers) {
+    layers->swapDisplayMetrics(fullMetrics);
+    amigaOverlayEnd(renderer);
+    getScreenSize(screenWidth, screenHeight);
+  }
+#endif
 
   if (_activeDialog && _activeDialog->getName() == "COMBAT ANALYSIS") {
     renderCombatAnalysisDialog(renderer, *_activeDialog);
@@ -1106,10 +1150,10 @@ void GameScreen::reduce(const Action &action) {
     openSureDisbandDialog();
     break;
   case ActionId::ZoomIn:
-    _mapViewport.changeZoomLevel(gameState().getZoomLevel() - 1, -1, -1);
+    _mapViewport.stepZoom(-1);
     break;
   case ActionId::ZoomOut:
-    _mapViewport.changeZoomLevel(gameState().getZoomLevel() + 1, -1, -1);
+    _mapViewport.stepZoom(1);
     break;
   case ActionId::SetZoom120x96:
     _mapViewport.changeZoomLevel(3, -1, -1);

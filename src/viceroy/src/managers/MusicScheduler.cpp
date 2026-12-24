@@ -49,7 +49,10 @@ void MusicScheduler::reset() {
 
 Colonize::MusicId MusicScheduler::selectNextTrack(MusicContext context) {
     _lastContext = context;
-    const auto pool = getPool(context);
+    auto pool = getPool(context);
+    if (_filter) {
+        std::erase_if(pool, [this](Colonize::MusicId track) { return !_filter(track); });
+    }
     if (pool.empty()) {
         return Colonize::MusicId::None;
     }

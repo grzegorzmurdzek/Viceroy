@@ -58,6 +58,9 @@ int main(int argc, char** argv) {
     int windowWidth = SCREEN_WIDTH;
     int windowHeight = SCREEN_HEIGHT;
     bool cliResolutionOverride = false;
+#ifdef __amigaos__
+    int mapField = 0;
+#endif
 
     std::vector<std::string> args;
 #ifdef __amigaos__
@@ -79,6 +82,12 @@ int main(int argc, char** argv) {
             windowWidth = 960;
             windowHeight = 600;
             cliResolutionOverride = true;
+#ifdef __amigaos__
+        } else if (arg.rfind("--fonts=", 0) == 0) {
+            Viceroy::amigaSetSmoothFonts(arg.substr(8) == "smooth");
+        } else if (arg.rfind("--field=", 0) == 0) {
+            mapField = std::atoi(arg.c_str() + 8);
+#endif
         } else if (arg.rfind("--assets=", 0) == 0) {
             cliAssetsPath = arg.substr(9);
         } else if (arg.rfind("--saves=", 0) == 0) {
@@ -231,7 +240,21 @@ int main(int argc, char** argv) {
     }
     SDL_Renderer* renderer = nullptr;
 #ifdef __amigaos__
-    renderer = Viceroy::amigaCreateUpscaledRenderer(window);
+    // tile size relative to the interface on the map screen; below 1 shows more
+    float mapTileFactor = 1.0f;
+    {
+        const int fit = std::min(windowWidth / 320, windowHeight / 200);
+        if (mapField > 0 && fit >= 2) {
+            const int tile = std::max(1, fit - mapField);
+            mapTileFactor = static_cast<float>(tile) / static_cast<float>(fit);
+        }
+    }
+    renderer = Viceroy::amigaCreateUpscaledRenderer(window, mapTileFactor < 1.0f);
+    if (renderer != nullptr) {
+        clientConfig.setUiScale(0);
+        Viceroy::amigaUseSmallFrame(renderer, true); // loading screen and menus
+    }
+    clientConfig.setSmoothMouseWheelZoomEnabled(true);
 #endif
     if (renderer == nullptr) {
         renderer = SDL_CreateRenderer(window, -1, rendererFlags);
@@ -455,6 +478,26 @@ int main(int argc, char** argv) {
 
         // Render
         if (running) {
+#ifdef __amigaos__
+            if (Viceroy::amigaLargeFrame()) {
+                // only the map screen itself is drawn at the window size
+                auto* top = screenManager.getCurrentScreen();
+                const bool map = top && top->isResponsiveFullWindow();
+                Viceroy::amigaUseSmallFrame(renderer, !map);
+                static int lastMap = -1;
+                if (lastMap != static_cast<int>(map)) {
+                    lastMap = map;
+                    clientConfig.setMapTileFactor(map ? mapTileFactor : 1.0f);
+                    screenManager.refreshDisplayMetrics();
+                    if (top) {
+                        const SDL_Rect vp = screenManager.getViewportForScreen(*top);
+                        dialogRenderer.setViewportSize(vp.w, vp.h,
+                                                       screenManager.getScaleXForScreen(*top),
+                                                       screenManager.getScaleYForScreen(*top));
+                    }
+                }
+            }
+#endif
             screenManager.render(renderer);
 #ifdef __amigaos__
             if (!Viceroy::amigaPresentUpscaled(window, renderer))

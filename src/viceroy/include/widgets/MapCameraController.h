@@ -43,6 +43,10 @@ public:
     float getVisibleTilesHFloat(float zoomLevel) const;
 
     void setViewportMetrics(int screenWidth, int screenHeight, float scaleX = 0.0f, float scaleY = 0.0f);
+    // tile size relative to the interface scale; below 1 shows more of the map
+    void setTileFactor(float factor) { _tileFactor = factor; }
+    float getUiScaleX() const { return _uiScaleX; }
+    float getUiScaleY() const { return _uiScaleY; }
     float getMapScale() const { return _mapScaleX; }
     float getMapScaleX() const { return _mapScaleX; }
     float getMapScaleY() const { return _mapScaleY; }
@@ -80,6 +84,10 @@ public:
 private:
     int _viewportWidthPx = kViewportWidth;
     int _viewportHeightPx = kViewportHeight;
+    // the interface (menu bar, side panel) and the map tiles may be scaled differently
+    float _tileFactor = 1.0f;
+    float _uiScaleX = 1.0f;
+    float _uiScaleY = 1.0f;
     float _mapScaleX = 1.0f;
     float _mapScaleY = 1.0f;
     float _scrollTileX = 0.0f;

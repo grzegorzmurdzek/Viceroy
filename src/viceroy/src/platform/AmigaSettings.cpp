@@ -24,7 +24,9 @@ std::vector<std::string> amigaSettingsArguments(const char* path) {
         const std::string key = line.substr(0, eq), value = line.substr(eq + 1);
         if (value.empty()) continue;
         if (key == "assets") args.push_back("--assets=" + value);
+        else if (key == "fonts") args.push_back("--fonts=" + value);
         else if (key == "size") args.push_back(value == "640" ? "--2x" : value == "960" ? "--3x" : "--native");
+        else if (key == "field") args.push_back("--field=" + value);
         else if (key == "modeid") SDL_setenv("SDL_OS3_MODEID", value.c_str(), 1);
 #ifndef __MORPHOS__ // MorphOS has its own SDL2: leave the driver choice to it
         else if (key == "audio") // SDL keeps its own environment here; fall back to Paula without AHI

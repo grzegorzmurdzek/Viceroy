@@ -1,3 +1,4 @@
+#include "TextBlit.h"
 #include "DialogRenderer.h"
 #include "AssetManager.h"
 #include "EntityRenderer.h"
@@ -1096,7 +1097,7 @@ void DialogRenderer::renderText(const std::string &text, int x, int y,
       SDL_Rect dstRect = {currentX, y, scaledTexWidth, scaledFontHeight};
       // Source rect is full texture
       SDL_Rect srcRect = {0, 0, charTex->width, charTex->height};
-      SDL_RenderCopy(_renderer, charTex->texture, &srcRect, &dstRect);
+      copyText(_renderer, charTex->texture, &srcRect, &dstRect);
       // Advance by logical character width (not including shadow overlap)
       currentX += scaledCharWidth;
     }
@@ -1171,7 +1172,7 @@ DialogRenderer::getCharTextureInfo(char c, const Colonize::Font &font,
     return nullptr;
   }
   SDL_Texture *texture =
-      SDLUtil::createTextureFromRenderedText(_renderer, renderedText);
+      createTextTexture(_renderer, font, std::string(1, c), renderOptions, renderedText);
 
   if (texture) {
     CharacterTexture charTex;

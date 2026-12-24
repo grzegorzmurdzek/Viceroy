@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "SoundManager.h"
 #include "game/ClientConfig.h"
 #include "game/GameState.h"
@@ -45,14 +46,25 @@ const char* amigaModName(Colonize::MusicId id) {
     }
 }
 
+bool amigaMusic() {
+    const char* source = std::getenv("VICEROY_MUSIC");
+    return source && std::string(source) == "amiga";
+}
+
+bool hasAmigaModule(Colonize::MusicId id) {
+    return amigaModName(id) != nullptr;
+}
+
 #ifdef __amigaos__
 // SDL's floating point resampler takes seconds per effect set on 68k: the
 // source is 8-bit mono, so interpolate to the device format with integers.
+// Paula opens the mixer as signed 8-bit mono, AHI as 16-bit.
 Mix_Chunk* convertEffect(const std::vector<uint8_t>& pcm, uint32_t rate,
                          std::vector<uint8_t>& out) {
     int frequency = 0, channels = 0;
     Uint16 format = 0;
-    if (!Mix_QuerySpec(&frequency, &format, &channels) || format != AUDIO_S16SYS ||
+    if (!Mix_QuerySpec(&frequency, &format, &channels) ||
+        (format != AUDIO_S16SYS && format != AUDIO_S8) ||
         frequency <= 0 || rate == 0 || pcm.empty()) {
         return nullptr;
     }
@@ -61,8 +73,10 @@ Mix_Chunk* convertEffect(const std::vector<uint8_t>& pcm, uint32_t rate,
         return nullptr;
     }
     const size_t frames = static_cast<size_t>((static_cast<uint64_t>(pcm.size()) << 16) / step);
-    out.resize(frames * channels * sizeof(Sint16));
+    const bool wide = format == AUDIO_S16SYS;
+    out.resize(frames * channels * (wide ? sizeof(Sint16) : sizeof(Sint8)));
     Sint16* target = reinterpret_cast<Sint16*>(out.data());
+    Sint8* narrow = reinterpret_cast<Sint8*>(out.data());
     size_t index = 0;
     uint32_t fraction = 0;
     for (size_t i = 0; i < frames; ++i) {
@@ -70,7 +84,8 @@ Mix_Chunk* convertEffect(const std::vector<uint8_t>& pcm, uint32_t rate,
         const int b = index + 1 < pcm.size() ? static_cast<int>(pcm[index + 1]) - 128 : a;
         const Sint16 value = static_cast<Sint16>(a * 256 + (((b - a) * static_cast<int>(fraction >> 8))));
         for (int c = 0; c < channels; ++c) {
-            *target++ = value;
+            if (wide) *target++ = value;
+            else *narrow++ = static_cast<Sint8>(value >> 8);
         }
         fraction += step;
         index += fraction >> 16;
@@ -512,6 +527,11 @@ void SoundManager::playMusic(Colonize::MusicId id, bool loop) {
 void SoundManager::playMusicLocked(Colonize::MusicId id, bool loop, bool startPaused) {
     if (id == Colonize::MusicId::None || !_gsound.isLoaded()) {
         stopMusic();
+        return;
+    }
+    // Like the Amiga version, play only its own tunes once the intro is over:
+    // an event without a module leaves the current music running.
+    if (amigaMusic() && id != Colonize::MusicId::OpeningVoyage && !hasAmigaModule(id)) {
         return;
     }
 
@@ -973,6 +993,7 @@ void SoundManager::updateMusicScheduler(MusicContext context) {
         return;
     }
 
+    _scheduler.setFilter(amigaMusic() ? &hasAmigaModule : nullptr);
     if (!isMusicPlaying()) {
         const Colonize::MusicId next = _scheduler.selectNextTrack(context);
         if (next != Colonize::MusicId::None) {

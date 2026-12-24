@@ -1,3 +1,4 @@
+#include "TextBlit.h"
 #include "SidePanelWidget.h"
 #include "Screen.h"
 #include "MapViewportWidget.h"
@@ -924,7 +925,7 @@ void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font
         texH = static_cast<int>(std::lround(rt.height * layout.scaleY));
         if (texW <= 0 || texH <= 0) return;
 
-        texture = SDLUtil::createTextureFromRenderedText(renderer, rt);
+        texture = createTextTexture(renderer, *font, text, opts, rt);
         if (!texture) return;
         SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
         _textTextureCache[cacheKey] = {texture, texW, texH};
@@ -936,7 +937,7 @@ void SidePanelWidget::drawPanelText(SDL_Renderer* renderer, const Colonize::Font
         texW,
         texH
     };
-    SDL_RenderCopy(renderer, texture, nullptr, &dstRect);
+    copyText(renderer, texture, nullptr, &dstRect);
 }
 
 void SidePanelWidget::renderUnitCompositeIcon(SDL_Renderer* renderer, const CachedSpriteSheet& icons,

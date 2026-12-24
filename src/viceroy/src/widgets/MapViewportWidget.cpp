@@ -146,7 +146,7 @@ void MapViewportWidget::handleMouseWheel(int wheelDelta) {
             _lastSyncedDiscreteZoom = std::clamp(gameState().getZoomLevel(), 0, 3);
         }
         const float step = (wheelDelta > 0) ? -0.25f : 0.25f;
-        _targetZoom = std::clamp(_targetZoom + step, 0.0f, 3.0f);
+        _targetZoom = std::clamp(_targetZoom + step, -1.0f, 3.0f); // below 0: magnified, view only
         _zoomAnchorX = _camera.getMouseScreenX();
         _zoomAnchorY = _camera.getMouseScreenY();
         const int rounded = std::clamp(static_cast<int>(std::lround(_targetZoom)), 0, 3);
@@ -961,6 +961,8 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
     const float zoomFactor = nativeTileSize / 16.0f;
     const float zScaleX = scaleX * zoomFactor;
     const float zScaleY = scaleY * zoomFactor;
+    const float textScaleX = _camera.getUiScaleX() * zoomFactor;
+    const float textScaleY = _camera.getUiScaleY() * zoomFactor;
     const float visibleTilesW = getVisibleTilesW();
     const float visibleTilesH = getVisibleTilesH();
 
@@ -1034,10 +1036,10 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
                             SDL_SetTextureBlendMode(popTex, SDL_BLENDMODE_BLEND);
                             const float visualCenterX = (minX + maxX + 1) / 2.0f;
                             const float visualCenterY = (minY + maxY + 1) / 2.0f;
-                            const int posX = screenCenterX - static_cast<int>(std::lround(visualCenterX * zScaleX));
-                            const int posY = screenBottomY - (screenBottomY - screenCenterY) - static_cast<int>(std::lround(visualCenterY * zScaleY));
-                            const int texW = static_cast<int>(std::lround(renderedPop.width * zScaleX));
-                            const int texH = static_cast<int>(std::lround(renderedPop.height * zScaleY));
+                            const int posX = screenCenterX - static_cast<int>(std::lround(visualCenterX * textScaleX));
+                            const int posY = screenBottomY - (screenBottomY - screenCenterY) - static_cast<int>(std::lround(visualCenterY * textScaleY));
+                            const int texW = static_cast<int>(std::lround(renderedPop.width * textScaleX));
+                            const int texH = static_cast<int>(std::lround(renderedPop.height * textScaleY));
 
                             SDL_Rect popDst{posX, posY, texW, texH};
                             SDL_RenderCopy(renderer, popTex, nullptr, &popDst);
@@ -1084,12 +1086,12 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
                             if (nameTex) {
                                 SDL_SetTextureBlendMode(nameTex, SDL_BLENDMODE_BLEND);
                                 const int screenTileLeft = viewportRect.x + static_cast<int>(std::lround((col.x * 16 - srcX) * zScaleX));
-                                const int posX = screenTileLeft + static_cast<int>(std::lround(2.0f * zScaleX));
+                                const int posX = screenTileLeft + static_cast<int>(std::lround(2.0f * textScaleX));
                                 const int posY = screenBottomY;
-                                const int texW = static_cast<int>(std::lround(renderedName.width * zScaleX));
-                                const int texH = static_cast<int>(std::lround(renderedName.height * zScaleY));
-                                const int shadowOffX = std::max(1, static_cast<int>(std::lround(1.0f * zScaleX)));
-                                const int shadowOffY = std::max(1, static_cast<int>(std::lround(1.0f * zScaleY)));
+                                const int texW = static_cast<int>(std::lround(renderedName.width * textScaleX));
+                                const int texH = static_cast<int>(std::lround(renderedName.height * textScaleY));
+                                const int shadowOffX = std::max(1, static_cast<int>(std::lround(1.0f * textScaleX)));
+                                const int shadowOffY = std::max(1, static_cast<int>(std::lround(1.0f * textScaleY)));
 
                                 // Black drop shadow (RGB 0, 0, 0)
                                 SDL_Rect shadowDst{posX + shadowOffX, posY + shadowOffY, texW, texH};
@@ -1471,10 +1473,20 @@ void MapViewportWidget::renderImpl(SDL_Renderer* renderer, AssetManager& assetMa
     SDL_RenderSetClipRect(renderer, nullptr);
 }
 
+void MapViewportWidget::stepZoom(int direction) {
+    const int current = static_cast<int>(std::lround(getEffectiveZoom()));
+    changeZoomLevel(current + direction, -1, -1);
+    centerOnSelectedTile(); // keyboard and menu zoom keep the active unit in sight
+}
+
 void MapViewportWidget::changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY) {
-    const int clampedZoomLevel = std::clamp(newZoomLevel, 0, 3);
+    // -1 (magnified) exists only with smooth zoom; the game state keeps 0..3
+    const auto* cfg = _screen.getClientConfig();
+    const int minZoom = (cfg && cfg->isSmoothMouseWheelZoomEnabled()) ? -1 : 0;
+    const int clampedZoomLevel = std::clamp(newZoomLevel, minZoom, 3);
+    const int storedZoomLevel = std::max(0, clampedZoomLevel);
     const float prevZoom = getEffectiveZoom();
-    if (clampedZoomLevel == gameState().getZoomLevel() &&
+    if (storedZoomLevel == gameState().getZoomLevel() &&
         std::abs(prevZoom - static_cast<float>(clampedZoomLevel)) < 0.001f) {
         return;
     }
@@ -1490,11 +1502,11 @@ void MapViewportWidget::changeZoomLevel(int newZoomLevel, int anchorScreenX, int
 
     _currentZoom = static_cast<float>(clampedZoomLevel);
     _targetZoom = _currentZoom;
-    _lastSyncedDiscreteZoom = clampedZoomLevel;
+    _lastSyncedDiscreteZoom = storedZoomLevel;
     _camera.changeZoomLevelFloat(prevZoom, _currentZoom,
                                  anchorScreenX, anchorScreenY, screenWidth, screenHeight,
                                  gameState().getMapWidth(), gameState().getMapHeight());
-    gameState().setZoomLevel(clampedZoomLevel);
+    gameState().setZoomLevel(storedZoomLevel);
     syncViewportState();
 }
 
@@ -1530,6 +1542,9 @@ void MapViewportWidget::syncCameraViewportMetrics(SDL_Renderer* renderer) const 
         _screen.getScreenSize(screenW, screenH);
     } else if (SDL_Window* window = getFocusedWindow()) {
         SDL_GetWindowSize(window, &screenW, &screenH);
+    }
+    if (const auto* cfg = _screen.getClientConfig()) {
+        const_cast<MapCameraController&>(_camera).setTileFactor(cfg->getMapTileFactor());
     }
     const_cast<MapCameraController&>(_camera).setViewportMetrics(screenW, screenH, uiScaleX, uiScaleY);
 }

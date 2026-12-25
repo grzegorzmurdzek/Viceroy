@@ -84,6 +84,7 @@ public:
     uint64_t animationStamp() override;
     void render(SDL_Renderer* renderer) override;
     bool supportsWindowedSubScreen() const override { return true; }
+    bool wantsTextInput() const override { return _activeDialog && _activeDialog->hasFocusedTextInput(); }
 
     int getColonyIndex() const { return _colonyIndex; }
     void selectColony(int colonyIndex);

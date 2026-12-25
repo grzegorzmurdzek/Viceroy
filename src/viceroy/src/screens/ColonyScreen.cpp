@@ -3686,7 +3686,7 @@ void ColonyScreen::handleMoveColonistToBarrier(int citizenIdx) {
 
   // Check stockade / fort / fortress restriction: cannot reduce population
   // below 3
-  if (!Colony::canRemoveColonistToBarrier(col)) {
+  if (!Colony::canRemoveColonistToBarrier(col, _gameState->isAbandonFortifiedColonyAllowed())) {
     promptKeepStockadeDialog();
     return;
   }
@@ -3892,7 +3892,7 @@ void ColonyScreen::openBarrierProfessionDialog(int citizenIndex) {
       return;
     }
 
-    if (!Colony::canRemoveColonistToBarrier(col)) {
+    if (!Colony::canRemoveColonistToBarrier(col, _gameState->isAbandonFortifiedColonyAllowed())) {
       promptKeepStockadeDialog();
       return;
     }

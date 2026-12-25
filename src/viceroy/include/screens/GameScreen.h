@@ -76,6 +76,7 @@ public:
     uint64_t animationStamp() override;
     void render(SDL_Renderer* renderer) override;
     bool isResponsiveFullWindow() const override { return true; }
+    bool wantsTextInput() const override { return _activeDialog && _activeDialog->hasFocusedTextInput(); }
     
     /**
      * Get the current game state.
@@ -100,6 +101,7 @@ public:
     void promptLandfallDialog(int shipUnitIndex, int targetX, int targetY);
     bool isAwaitingEndOfTurn() const { return _awaitingEndOfTurn; }
     bool isUnitMoveAnimating() const { return _moveAnim.isActive(); }
+    void getEffectiveMoveDurations(float& outTranslationSec, float& outPauseSec) const;
     bool isProcessingAITurn() const { return _aiPlayback.active; }
     void endTurn();
     void executeDragMove(int targetX, int targetY, bool goToEurope = false);
@@ -141,7 +143,6 @@ private:
     void loadPersistentDialogState(Dialog& dialog);
     void savePersistentDialogState(Dialog& dialog);
     void closeActiveDialog();
-    void getEffectiveMoveDurations(float& outTranslationSec, float& outPauseSec) const;
     void registerDialogCallbacks();
     void unregisterDialogCallbacks();
     void onGameOptionsDialogActivated(Dialog& dialog, int optionIndex);

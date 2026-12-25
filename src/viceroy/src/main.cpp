@@ -76,7 +76,11 @@ int main(int argc, char** argv) {
     std::vector<std::string> args;
 #ifdef __amigaos__
     // Settings written by ViceroyConfig; real command line arguments override them
+#ifdef __MORPHOS__
+    args = Viceroy::amigaSettingsArguments("PROGDIR:viceroy-morphos.cfg");
+#else
     args = Viceroy::amigaSettingsArguments("PROGDIR:viceroy-amiga.cfg");
+#endif
 #endif
     if (argc > 1) { // a Workbench start has argc 0
         args.insert(args.end(), argv + 1, argv + argc);

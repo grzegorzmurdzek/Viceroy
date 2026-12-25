@@ -9,6 +9,9 @@
 #include <cstdio>
 #include <algorithm>
 #include <cassert>
+#ifdef __amigaos__
+#include "platform_amiga_sizes.h"
+#endif
 
 namespace Viceroy {
 

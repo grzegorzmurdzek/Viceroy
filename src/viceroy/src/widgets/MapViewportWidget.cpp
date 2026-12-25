@@ -27,6 +27,10 @@
 #include "game/UnitActionSystem.h"
 #include "game/MovementSystem.h"
 #include "game/NativeSystem.h"
+#ifdef __amigaos__
+#include "platform_amiga_windows.h"
+#include "platform_amiga_sizes.h"
+#endif
 
 namespace Viceroy {
 
@@ -308,6 +312,11 @@ void MapViewportWidget::updateZoom(float deltaTime) {
 }
 
 void MapViewportWidget::updateAutoScroll(float deltaTime) {
+#ifdef __amigaos__
+    if (amigaWindowed()) {
+        return; // the edge of a window is no edge of the screen
+    }
+#endif
     if (const auto* cfg = _screen.getClientConfig()) {
         if (cfg->getEdgeScrollMode() == EdgeScrollMode::Off) {
             return;
@@ -1479,6 +1488,11 @@ void MapViewportWidget::stepZoom(int direction) {
     centerOnSelectedTile(); // keyboard and menu zoom keep the active unit in sight
 }
 
+void MapViewportWidget::resetView() {
+    changeZoomLevel(0, -1, -1);
+    centerOnSelectedTile();
+}
+
 void MapViewportWidget::changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY) {
     // -1 (magnified) exists only with smooth zoom; the game state keeps 0..3
     const auto* cfg = _screen.getClientConfig();
@@ -1528,6 +1542,11 @@ SDL_Rect MapViewportWidget::getViewportRect(int screenWidth, int screenHeight) c
 }
 
 void MapViewportWidget::syncCameraViewportMetrics(SDL_Renderer* renderer) const {
+#ifdef __amigaos__
+    if (amigaOverlayActive()) {
+        return; // the small map asks while the interface is drawn: keep the map's
+    }
+#endif
     int screenW = 320;
     int screenH = 200;
     float uiScaleX = 0.0f;

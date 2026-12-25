@@ -6,6 +6,9 @@
 #include "colonize/GameData.h"
 #include <algorithm>
 #include <cassert>
+#ifdef __amigaos__
+#include "platform_amiga_sizes.h"
+#endif
 
 namespace Viceroy {
 
@@ -582,6 +585,21 @@ DialogRenderer::getDialogFont(const Dialog &dialog) const {
   assert(selected != nullptr &&
          "DialogRenderer: no valid font available in FontManager");
   return *selected;
+}
+
+SDL_Rect DialogRenderer::dialogBounds(const Dialog &dialog) const {
+  if (!_fontManager || !_fontManager->isReady()) {
+    return SDL_Rect{0, 0, 0, 0};
+  }
+  const DialogLayout layout = calculateDialogLayout(dialog, getDialogFont(dialog));
+  SDL_Rect bounds{layout.dialogX, layout.dialogY, layout.dialogWidth,
+                  layout.dialogHeight};
+  if (layout.hasPortrait) {
+    const SDL_Rect portrait{layout.portraitX, layout.portraitY,
+                            layout.portraitWidth, layout.portraitHeight};
+    SDL_UnionRect(&bounds, &portrait, &bounds);
+  }
+  return bounds;
 }
 
 void DialogRenderer::renderDialog(const Dialog &dialog, bool showFrame) {

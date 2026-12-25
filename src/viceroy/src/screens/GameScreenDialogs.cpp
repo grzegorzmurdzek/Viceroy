@@ -1,4 +1,7 @@
 #include "screens/GameScreen.h"
+#ifdef __amigaos__
+#include "platform_amiga_windows.h"
+#endif
 #include "screens/DeclarationSignatureScreen.h"
 #include "screens/EditTradeRouteScreen.h"
 #include "managers/SoundManager.h"
@@ -3718,6 +3721,9 @@ void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog
 
     // 2. Drop Shadow & Wood Background
     SDL_Rect screenRect{screenX, screenY, screenW, screenH};
+#ifdef __amigaos__
+    amigaPopup(renderer, screenRect, true);
+#endif
     WindowFrameRenderer::drawDropShadow(renderer, screenRect, static_cast<int>(std::lround(3 * sX)), static_cast<int>(std::lround(3 * sY)));
 
     fillTiledRect({dialogX, dialogY, dialogWidth, dialogHeight}, "WOODTILE.SS", 0);

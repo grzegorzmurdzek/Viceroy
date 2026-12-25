@@ -197,6 +197,10 @@ private:
                        bool flatColor = false);
 
     Screen& _screen;
+    void drawZoomStrip(SDL_Renderer* renderer, AssetManager* assetManager, FontManager* fontManager,
+                       const MapViewportWidget& viewport, PanelLayout& layout);
+    bool handleZoomStrip(const SDL_Event& event, const PanelLayout& layout, MapViewportWidget& viewport);
+
     MapViewportWidget& _viewport;
     GameState* _gameState = nullptr;
     MiniMapWidget _miniMap;

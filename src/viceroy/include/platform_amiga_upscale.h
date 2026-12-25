@@ -19,11 +19,22 @@ void amigaUseSmallFrame(SDL_Renderer* renderer, bool small);
 // Large frame only: what is drawn between these two is enlarged over the frame.
 void amigaOverlayBegin(SDL_Renderer* renderer);
 void amigaOverlayEnd(SDL_Renderer* renderer);
+// Between the two the sizes are those of the 320x200 layer, not of the screen.
+bool amigaOverlayActive();
 // Letters at window resolution (needs an upscaling renderer to matter).
 void amigaSetSmoothFonts(bool enabled);
 // Shows the frame; does nothing for any other renderer.
 bool amigaPresentUpscaled(SDL_Window* window, SDL_Renderer* renderer);
+// Where what is drawn at rect with the renderer as it is now lands in the window.
+SDL_Rect amigaToWindow(SDL_Renderer* renderer, const SDL_Rect& rect);
 // Repaint everything with the next frame (the window content may be gone).
 void amigaInvalidateUpscaled();
+// Amiga windows: the SDL window is as large as they may ever become, the game
+// lays itself out for this size, a multiple of 320x200 or more. Set it before
+// the renderer is created.
+void amigaSetLogicalSize(SDL_Window* window, int width, int height, int scale);
+// What SDL_GetRendererOutputSize and SDL_GetWindowSize answer, with that.
+int amigaOutputSize(SDL_Renderer* renderer, int* width, int* height);
+void amigaWindowSize(SDL_Window* window, int* width, int* height);
 
 } // namespace Viceroy

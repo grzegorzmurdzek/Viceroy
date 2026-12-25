@@ -11,6 +11,8 @@
 @options
 @before=View Hall of Fame
 Viceroy ~Options @id=viceroy_options @dialog=VICEROYOPTIONS
+@append
+~EXIT Game @id=exit_game
 
 @VICEROYOPTIONS
 @width=230

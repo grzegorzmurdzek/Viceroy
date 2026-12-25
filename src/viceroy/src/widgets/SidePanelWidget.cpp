@@ -15,6 +15,9 @@
 #include <cmath>
 #include <algorithm>
 #include <cctype>
+#ifdef __amigaos__
+#include "platform_amiga_windows.h"
+#endif
 
 namespace Viceroy {
 
@@ -117,6 +120,13 @@ void SidePanelWidget::clearTextureCaches() {
 SidePanelWidget::PanelLayout SidePanelWidget::computeLayout(int screenWidth, int screenHeight,
                                                           float scaleX, float scaleY) {
     PanelLayout layout;
+#ifdef __amigaos__
+    // In windows the panel keeps its 200 lines however large the map window
+    // is: clicks have to be where it is drawn.
+    if (amigaWindowed() && scaleY > 0.0f) {
+        screenHeight = std::min(screenHeight, static_cast<int>(std::lround(200.0f * scaleY)));
+    }
+#endif
     layout.scaleX = (scaleX > 0.0f) ? scaleX : (static_cast<float>(screenWidth) / 320.0f);
     layout.scaleY = (scaleY > 0.0f) ? scaleY : (static_cast<float>(screenHeight) / 200.0f);
     const int desiredW = std::max(1, static_cast<int>(std::lround(kVirtualWidth * layout.scaleX)));
@@ -180,6 +190,9 @@ bool SidePanelWidget::isPointInInfoArea(int screenX, int screenY) const {
 
 bool SidePanelWidget::handleEvent(const SDL_Event& event) {
     const PanelLayout layout = getPanelLayout();
+    if (handleZoomStrip(event, layout, _viewport)) {
+        return true;
+    }
     return _miniMap.handleEventAt(event,
                                   layout.toScreenX(kMiniMapOffsetX),
                                   layout.toScreenY(kMiniMapOffsetY),
@@ -191,6 +204,9 @@ bool SidePanelWidget::handleEvent(const SDL_Event& event) {
 bool SidePanelWidget::handleEvent(const SDL_Event& event, int screenWidth, int screenHeight,
                                   float scaleX, float scaleY, MapViewportWidget& viewport) {
     const PanelLayout layout = computeLayout(screenWidth, screenHeight, scaleX, scaleY);
+    if (handleZoomStrip(event, layout, viewport)) {
+        return true;
+    }
     return _miniMap.handleEventAt(event,
                                   layout.toScreenX(kMiniMapOffsetX),
                                   layout.toScreenY(kMiniMapOffsetY),
@@ -206,6 +222,45 @@ bool SidePanelWidget::handleEvent(const SDL_Event& event, float scaleX, float sc
         _screen.getScreenSize(screenWidth, screenHeight);
     }
     return handleEvent(event, screenWidth, screenHeight, scaleX, scaleY, viewport);
+}
+
+namespace {
+constexpr int kZoomStripHeight = 9;
+
+bool isZoomed(const MapViewportWidget& viewport) {
+    return std::abs(viewport.getEffectiveZoom()) > 0.005f;
+}
+} // namespace
+
+// Shows the zoom and offers the way back; the rest of the panel ends above it.
+void SidePanelWidget::drawZoomStrip(SDL_Renderer* renderer, AssetManager* assetManager, FontManager* fontManager,
+                                    const MapViewportWidget& viewport, PanelLayout& layout) {
+    if (!isZoomed(viewport)) {
+        return;
+    }
+    layout.virtualHeight -= kZoomStripHeight;
+    const int top = layout.toScreenY(layout.virtualHeight);
+    const int line = std::max(1, static_cast<int>(std::lround(layout.scaleY)));
+    const SDL_Rect strip{layout.screenX, top, layout.screenW, layout.screenY + layout.screenH - top};
+    drawFilledRect(renderer, getPaletteColor(assetManager, fontManager, PaletteIndex::BrownSelection), strip);
+    drawFilledRect(renderer, getPaletteColor(assetManager, fontManager, PaletteIndex::Black),
+                   SDL_Rect{strip.x, strip.y, strip.w, line});
+    const int percent = static_cast<int>(std::lround(100.0f * std::pow(2.0f, -viewport.getEffectiveZoom())));
+    const Colonize::Font* font = fontManager ? fontManager->getFont(FontType::Tiny) : nullptr;
+    drawPanelText(renderer, font, "Zoom " + std::to_string(percent) + "%  Reset", layout, kContentLeftPad + 2,
+                  layout.virtualHeight + 2, getPaletteColor(assetManager, fontManager, PaletteIndex::GoldEmphasis));
+}
+
+bool SidePanelWidget::handleZoomStrip(const SDL_Event& event, const PanelLayout& layout, MapViewportWidget& viewport) {
+    if (event.type != SDL_MOUSEBUTTONDOWN || event.button.button != SDL_BUTTON_LEFT || !isZoomed(viewport)) {
+        return false;
+    }
+    if (!isPointInPanel(event.button.x, event.button.y, layout) ||
+        event.button.y < layout.toScreenY(layout.virtualHeight - kZoomStripHeight)) {
+        return false;
+    }
+    viewport.resetView();
+    return true;
 }
 
 // ============================================================================
@@ -1532,7 +1587,8 @@ void SidePanelWidget::renderImpl(SDL_Renderer* renderer, AssetManager* assetMana
     int screenHeight = 200;
     _screen.getScreenSize(renderer, screenWidth, screenHeight);
 
-    const PanelLayout layout = computeLayout(screenWidth, screenHeight, scaleX, scaleY);
+    PanelLayout layout = computeLayout(screenWidth, screenHeight, scaleX, scaleY);
+    drawZoomStrip(renderer, assetManager, fontManager, viewport, layout);
 
     // 1px black vertical divider along the panel's left edge (starts at panel top screenY)
     SDL_Rect dividerRect{

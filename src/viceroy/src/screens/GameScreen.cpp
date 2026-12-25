@@ -1,5 +1,8 @@
 #include "screens/GameScreen.h"
 #ifdef __amigaos__
+#include "platform_amiga_windows.h"
+#endif
+#ifdef __amigaos__
 #include "platform_amiga_upscale.h"
 #endif
 
@@ -41,6 +44,9 @@
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
+#ifdef __amigaos__
+#include "platform_amiga_sizes.h"
+#endif
 
 namespace Viceroy {
 
@@ -412,7 +418,16 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     return ScreenResult::Continue;
   }
 
+#ifdef __amigaos__
+  MenuEventResult menuResult; // in windows the system shows the menus
+  if (!amigaWindowed()) {
+    menuResult = _menu.handleEvent(event);
+  } else if (const int code = amigaMenuPick(event); code >= 0) {
+    menuResult = _menu.pick(static_cast<size_t>(code >> 8), static_cast<size_t>(code & 255));
+  }
+#else
   auto menuResult = _menu.handleEvent(event);
+#endif
   if (menuResult.action.has_value()) {
     dispatch(Action::fromMenu(*menuResult.action));
     updateMenuItemState();
@@ -620,6 +635,18 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     break;
   case SDLK_v:
     dispatch(Action::fromShortcut(ActionId::ViewPieces));
+    break;
+  case SDLK_0:
+    _mapViewport.resetView();
+    break;
+  case SDLK_KP_5: // the round arrow of the Amiga original: wait, as W
+    if (gameState().getActiveUnitIndex() >= 0) {
+      dispatch(Action::fromShortcut(ActionId::WaitForNextUnit));
+    } else if (_awaitingEndOfTurn) {
+      dispatch(Action::fromShortcut(ActionId::EndTurn));
+    } else {
+      _mapViewport.centerOnSelectedTile();
+    }
     break;
   case SDLK_KP_8:
   case SDLK_UP:
@@ -1037,9 +1064,17 @@ void GameScreen::render(SDL_Renderer *renderer) {
   }
 #endif
   _sidePanel.render(renderer);
-  _menu.render(renderer);
+#ifdef __amigaos__
+  // in windows the system has the menus, the screen title has the messages
+  const bool ownBar = !amigaWindowed();
+#else
+  const bool ownBar = true;
+#endif
+  if (ownBar) {
+    _menu.render(renderer);
+  }
 
-  if (!_activeStatusMessage.empty() && !_menu.isOpen()) {
+  if (ownBar && !_activeStatusMessage.empty() && !_menu.isOpen()) {
     const float s = std::max(0.5f, getScaleX());
     const int barH = std::max(1, static_cast<int>(std::lround(9.0f * s)));
     const int lineThick = std::max(1, static_cast<int>(std::lround(s)));

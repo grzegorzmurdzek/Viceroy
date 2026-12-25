@@ -79,6 +79,7 @@ void MainMenuScreen::createMainDialog() {
             makeOpt("~C Customize"),
             makeOpt("~L Load Game"),
             makeOpt("~H Hall of Fame"),
+            makeOpt("~E Exit Game"),
         };
         _mainDialog = _dialogManager->createDialog(spec);
     }
@@ -384,6 +385,9 @@ ScreenResult MainMenuScreen::handleMainMenuSelection(int option) {
         case MainMenuOption::HallOfFame:
             pushScreen(std::make_unique<HallOfFameScreen>());
             break;
+
+        case MainMenuOption::ExitGame:
+            return ScreenResult::Exit;
     }
     
     return ScreenResult::Continue;

@@ -131,6 +131,11 @@ public:
     void renderDialog(const Dialog& dialog, bool showFrame = true);
 
     /**
+     * The area the dialog covers, its portrait included.
+     */
+    SDL_Rect dialogBounds(const Dialog& dialog) const;
+
+    /**
      * Return the option index at the given screen coordinate, if any.
      */
     std::optional<int> getOptionIndexAtPoint(const Dialog& dialog, int screenX, int screenY) const;

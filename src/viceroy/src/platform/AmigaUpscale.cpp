@@ -19,6 +19,7 @@ SDL_Surface* g_frame = nullptr;
 SDL_Renderer* g_renderer = nullptr;
 SDL_Texture* g_small = nullptr; // large frame: 320x200 target for the interface
 bool g_usingSmall = false;
+bool g_overlay = false;
 std::vector<Uint32> g_layer;    // pixels read back from g_small (ARGB)
 std::vector<Uint32> g_shown;
 std::vector<SDL_Rect> g_rects;
@@ -35,10 +36,14 @@ struct SmoothText {
 std::unordered_map<SDL_Texture*, SmoothText> g_texts;
 bool g_smoothWanted = false;
 int g_scale = 1;              // window pixels per picture pixel
+SDL_Window* g_logicalWindow = nullptr; // set with the logical size
+int g_logicalW = 0, g_logicalH = 0;    // 0: the whole window
 std::vector<Uint32> g_blocks; // g_scale x g_scale pixels for every picture pixel
 std::vector<Uint32> g_after;  // picture pixel right after its text was drawn
 std::vector<Uint32> g_stamp;  // equals g_pass where a block is valid
 std::vector<Uint32> g_anchor; // the ink pixel a block belongs to
+std::vector<Uint32> g_owner;  // which text a block came from
+Uint32 g_serial = 0;
 std::vector<Uint32> g_key;    // checksum of the block on screen, 0 for none
 std::vector<Uint32> g_before, g_done;
 Uint32 g_pass = 1;
@@ -54,14 +59,16 @@ Uint32 mix(Uint32 under, Uint32 over, Uint32 alpha) {
 // The block to show for a picture pixel, or nullptr if something was drawn over
 // the text since. Smooth edges reach pixels the original letter leaves alone,
 // often plain wood that a window drawn later matches by chance, so their ink
-// pixel has to be still there too.
+// pixel has to be still there too, and still belong to the same text: the
+// shadow of a later text has the same colour.
 const Uint32* textBlock(int index, const Uint32* picture, int pitch) {
     auto unchanged = [&](int at) {
         const Uint32* row = reinterpret_cast<const Uint32*>(
             reinterpret_cast<const Uint8*>(picture) + at / kWidth * pitch);
         return g_stamp[at] == g_pass && g_after[at] == row[at % kWidth];
     };
-    if (g_stamp[index] != g_pass || !unchanged(index) || !unchanged(g_anchor[index])) {
+    if (g_stamp[index] != g_pass || !unchanged(index) || !unchanged(g_anchor[index]) ||
+        g_owner[g_anchor[index]] != g_owner[index]) {
         return nullptr;
     }
     return &g_blocks[static_cast<size_t>(index) * g_scale * g_scale];
@@ -79,7 +86,7 @@ SDL_Renderer* amigaCreateUpscaledRenderer(SDL_Window* window, bool largeFrame) {
     // A window surface blocks SDL_CreateRenderer, so decide before asking for it.
     int width = 0, height = 0;
     SDL_GetWindowSize(window, &width, &height);
-    if (width < kWidth * 2 || height < kHeight * 2) {
+    if (!g_logicalW && (width < kWidth * 2 || height < kHeight * 2)) {
         return nullptr;
     }
     SDL_Surface* screen = SDL_GetWindowSurface(window);
@@ -107,11 +114,14 @@ SDL_Renderer* amigaCreateUpscaledRenderer(SDL_Window* window, bool largeFrame) {
         g_layer.assign(kWidth * kHeight, 0);
     }
     g_shown.assign(static_cast<size_t>(frameW) * frameH, 0);
-    g_scale = std::max(1, std::min(width / kWidth, height / kHeight));
+    if (!g_logicalW) {
+        g_scale = std::max(1, std::min(width / kWidth, height / kHeight));
+    }
     g_blocks.assign(static_cast<size_t>(kWidth) * kHeight * g_scale * g_scale, 0);
     g_after.assign(kWidth * kHeight, 0);
     g_stamp.assign(kWidth * kHeight, 0);
     g_anchor.assign(kWidth * kHeight, 0);
+    g_owner.assign(kWidth * kHeight, 0);
     g_key.assign(kWidth * kHeight, 0);
     g_rects.resize(frameH);
     g_repaint = true;
@@ -133,20 +143,29 @@ void amigaUseSmallFrame(SDL_Renderer* renderer, bool small) {
     SDL_SetRenderTarget(renderer, small ? g_small : nullptr);
 }
 
+bool amigaOverlayActive() {
+    return g_overlay;
+}
+
 void amigaOverlayBegin(SDL_Renderer* renderer) {
+    g_overlay = true;
     SDL_SetRenderTarget(renderer, g_small);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
     SDL_RenderClear(renderer);
 }
 
 void amigaOverlayEnd(SDL_Renderer* renderer) {
+    g_overlay = false;
     const bool read = readSmall(renderer);
     SDL_SetRenderTarget(renderer, nullptr);
     SDL_RenderFlush(renderer); // the map must be in the frame before we write over it
     if (!read) {
         return;
     }
-    const int scale = std::max(1, std::min(g_frame->w / kWidth, g_frame->h / kHeight));
+    const int scale = g_logicalW ? g_scale : std::max(1, std::min(g_frame->w / kWidth, g_frame->h / kHeight));
+    // in windows the side panel stands at the right edge of the map window
+    const int sideShift = g_logicalW ? std::max(0, g_logicalW - kWidth * scale) : 0;
+    const int sideStart = kWidth - kWidth / 4;
     for (int y = 0; y < kHeight; ++y) {
         const Uint32* src = &g_layer[static_cast<size_t>(y) * kWidth];
         for (int x = 0; x < kWidth;) {
@@ -155,10 +174,11 @@ void amigaOverlayEnd(SDL_Renderer* renderer) {
                 continue;
             }
             const int first = x;
+            const int limit = first < sideStart ? sideStart : kWidth;
             Uint8* row = static_cast<Uint8*>(g_frame->pixels) + y * scale * g_frame->pitch +
-                         first * scale * 4;
+                         (first * scale + (first >= sideStart ? sideShift : 0)) * 4;
             Uint32* out = reinterpret_cast<Uint32*>(row);
-            for (; x < kWidth && (src[x] >> 24); ++x) {
+            for (; x < limit && (src[x] >> 24); ++x) {
                 Uint32 pixel = src[x];
                 if (g_frame->format->format != SDL_PIXELFORMAT_ARGB8888 &&
                     g_frame->format->format != SDL_PIXELFORMAT_RGB888) {
@@ -273,6 +293,7 @@ void copyText(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Rect* src,
         return x >= 0 && y >= 0 && x < visible.w && y < visible.h &&
                g_before[static_cast<size_t>(y) * visible.w + x] != g_done[static_cast<size_t>(y) * visible.w + x];
     };
+    ++g_serial;
     for (int y = 0; y < visible.h; ++y) {
         for (int x = 0; x < visible.w; ++x) {
             const int index = (visible.y + y) * kWidth + visible.x + x;
@@ -288,15 +309,17 @@ void copyText(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Rect* src,
                 for (int by = 0; by < g_scale && !any; ++by)
                     for (int bx = 0; bx < g_scale && !any; ++bx) any = hi[by * stride + bx] >> 24;
                 if (!any) continue;
-                for (int d = 0; d < 8 && anchor < 0; ++d) {
-                    static constexpr int dx[] = {-1, 1, 0, 0, -1, 1, -1, 1};
-                    static constexpr int dy[] = {0, 0, -1, 1, -1, -1, 1, 1};
+                // evenly spaced letters may reach two pixels sideways from the original ones
+                for (int d = 0; d < 14 && anchor < 0; ++d) {
+                    static constexpr int dx[] = {-1, 1, 0, 0, -1, 1, -1, 1, -2, 2, -2, 2, -2, 2};
+                    static constexpr int dy[] = {0, 0, -1, 1, -1, -1, 1, 1, 0, 0, -1, -1, 1, 1};
                     if (ink(x + dx[d], y + dy[d])) anchor = index + dy[d] * kWidth + dx[d];
                 }
                 if (anchor < 0) continue;
             }
             if (!stacked) {
                 std::fill(block, block + g_scale * g_scale, before);
+                g_owner[index] = g_serial;
             }
             g_anchor[index] = anchor;
             for (int by = 0; by < g_scale; ++by) {
@@ -314,8 +337,41 @@ void copyText(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Rect* src,
     }
 }
 
+SDL_Rect amigaToWindow(SDL_Renderer* renderer, const SDL_Rect& rect) {
+    // the 320x200 picture and what is drawn over a large frame get enlarged
+    const bool enlarged = renderer == g_renderer && (!g_small || SDL_GetRenderTarget(renderer) == g_small);
+    const int scale = enlarged ? g_scale : 1;
+    return SDL_Rect{rect.x * scale, rect.y * scale, rect.w * scale, rect.h * scale};
+}
+
 void amigaInvalidateUpscaled() {
     g_repaint = true;
+}
+
+void amigaSetLogicalSize(SDL_Window* window, int width, int height, int scale) {
+    g_logicalWindow = window;
+    g_logicalW = width;
+    g_logicalH = height;
+    g_scale = scale;
+    g_repaint = true;
+}
+
+int amigaOutputSize(SDL_Renderer* renderer, int* width, int* height) {
+    if (g_logicalW && renderer == g_renderer && !SDL_GetRenderTarget(renderer)) {
+        if (width) *width = g_logicalW;
+        if (height) *height = g_logicalH;
+        return 0;
+    }
+    return SDL_GetRendererOutputSize(renderer, width, height);
+}
+
+void amigaWindowSize(SDL_Window* window, int* width, int* height) {
+    if (g_logicalW && window == g_logicalWindow) {
+        if (width) *width = g_logicalW;
+        if (height) *height = g_logicalH;
+        return;
+    }
+    SDL_GetWindowSize(window, width, height);
 }
 
 bool amigaPresentUpscaled(SDL_Window* window, SDL_Renderer* renderer) {
@@ -361,18 +417,23 @@ bool amigaPresentUpscaled(SDL_Window* window, SDL_Renderer* renderer) {
         height = kHeight;
         pitch = kWidth * 4;
     }
-    const int scale = std::min(screen->w / width, screen->h / height);
+    const int scale = g_logicalW && g_usingSmall ? g_scale : std::min(screen->w / width, screen->h / height);
     if (scale < 1) {
         return true;
+    }
+    int used = width, usedRows = height;
+    if (g_logicalW && !g_usingSmall) {
+        used = std::min(width, g_logicalW);
+        usedRows = std::min(height, g_logicalH);
     }
 
     SDL_Rect* rects = g_rects.data();
     int count = 0;
-    for (int y = 0; y < height; ++y) {
+    for (int y = 0; y < usedRows; ++y) {
         const Uint32* src = reinterpret_cast<const Uint32*>(pixels + y * pitch);
         Uint32* shown = &g_shown[static_cast<size_t>(y) * width];
         // only the changed span of the row is scaled and sent to the screen
-        int first = 0, last = width - 1;
+        int first = 0, last = used - 1;
         Uint32 keys[kWidth];
         const bool texts = picture && scale == g_scale && scale > 1;
         if (texts) {
@@ -391,8 +452,8 @@ bool amigaPresentUpscaled(SDL_Window* window, SDL_Renderer* renderer) {
             auto same = [&](int x) {
                 return src[x] == shown[x] && (!picture || g_key[y * kWidth + x] == (texts ? keys[x] : 0));
             };
-            while (first < width && same(first)) ++first;
-            if (first == width) continue;
+            while (first < used && same(first)) ++first;
+            if (first == used) continue;
             while (same(last)) --last;
         }
         if (picture) {

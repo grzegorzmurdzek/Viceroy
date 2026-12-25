@@ -59,6 +59,8 @@ public:
 
     void render(SDL_Renderer* renderer = nullptr) const;
     MenuEventResult handleEvent(const SDL_Event& event);
+    // What choosing the item does, for menus shown by the host system.
+    MenuEventResult pick(size_t section, size_t item) const;
 
 private:
     struct SectionLayout {

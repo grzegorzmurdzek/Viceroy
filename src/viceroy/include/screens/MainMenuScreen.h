@@ -19,7 +19,8 @@ enum class MainMenuOption {
     AmericaGame = 1,
     CustomizeWorld = 2,
     LoadGame = 3,
-    HallOfFame = 4
+    HallOfFame = 4,
+    ExitGame = 5 // from GAME.TXT.EXT, as in the Amiga original
 };
 
 /**

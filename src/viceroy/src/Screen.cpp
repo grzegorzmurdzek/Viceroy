@@ -7,10 +7,17 @@
 #include "rendering/EntityRenderer.h"
 #include "colonize/GameData.h"
 #include "colonize/Font.h"
+#ifdef __amigaos__
+#include "platform_amiga_windows.h"
+#endif
 #include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <vector>
+#ifdef __amigaos__
+#include "platform_amiga_windows.h"
+#include "platform_amiga_sizes.h"
+#endif
 
 namespace Viceroy {
 
@@ -757,6 +764,9 @@ bool Screen::handleModalDialog(const SDL_Event& event, Dialog& dialog,
 void Screen::renderModalDialog(SDL_Renderer* /*renderer*/, const Dialog* dialog, bool showFrame) const {
     if (dialog && _dialogRenderer) {
         _dialogRenderer->renderDialog(*dialog, showFrame);
+#ifdef __amigaos__
+        amigaPopup(_renderer, _dialogRenderer->dialogBounds(*dialog), true);
+#endif
     }
 }
 
@@ -1306,6 +1316,11 @@ void ScreenManager::refreshDisplayMetrics() {
 }
 
 void ScreenManager::applyDisplayConfig() {
+#ifdef __amigaos__
+    if (amigaWindowed()) {
+        return; // the windows have their own sizes
+    }
+#endif
     if (_window && _clientConfig) {
         const Uint32 targetFlags = _clientConfig->isFullscreen() ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0;
         const Uint32 curFlags = SDL_GetWindowFlags(_window);

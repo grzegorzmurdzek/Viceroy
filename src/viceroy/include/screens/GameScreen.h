@@ -89,6 +89,15 @@ public:
     const Dialog* getActiveDialog() const { return _activeDialog.get(); }
     float getViewportScrollX() const { return _mapViewport.getScrollTileX(); }
     float getViewportScrollY() const { return _mapViewport.getScrollTileY(); }
+    SDL_Point getFocusTile() const; // the selected map tile
+    const GameMenu& getMenu() const { return _menu; }
+    const std::string& getStatusMessage() const { return _activeStatusMessage; }
+    // Amiga windows: the unit in the middle of the map window as it is now.
+    void recentreMap() {
+        _mapViewport.centerOnSelectedTile();
+        _mapFitted = true;
+    }
+    bool isMapFitted() const { return _mapFitted; }
     SidePanelWidget& getSidePanel() { return _sidePanel; }
     const SidePanelWidget& getSidePanel() const { return _sidePanel; }
     void openLoadGameDialog();
@@ -109,7 +118,6 @@ public:
     using CustomMenuActionHandler = std::function<void(const std::string& itemId)>;
     void registerCustomMenuAction(const std::string& actionName, CustomMenuActionHandler handler);
     void unregisterCustomMenuAction(const std::string& actionName);
-    const GameMenu& getMenu() const { return _menu; }
     GameMenu& getMenu() { return _menu; }
 
 private:
@@ -179,7 +187,6 @@ private:
     GameState& gameState();
     const GameState& gameState() const;
     bool isLocalTurn() const;
-    SDL_Point getFocusTile() const;
     void openDialogByName(const std::string& dialogName);
     void openCheatToolsMenu(ActionId id);
     void dispatch(const Action& action);
@@ -334,6 +341,7 @@ private:
 
     std::unique_ptr<GameState> _gameState;
     GameMenu _menu;
+    bool _mapFitted = false;
     std::unordered_map<std::string, CustomMenuActionHandler> _customMenuActions;
     std::unique_ptr<Dialog> _activeDialog;
     uint64_t _activeDialogToken = 0;

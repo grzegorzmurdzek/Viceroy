@@ -84,7 +84,19 @@ public:
 private:
     std::vector<uint8_t> decodeCharacter(char c, size_t& dataOffset) const;
 
-    void drawSmoothGlyph(RenderedText& out, char c, int x, int y,
+    // one letter of a word, at its place in the original layout
+    struct SmoothLetter {
+        int code = 0;            // the shape drawn
+        int left = 0, right = 0; // ink of the original letter, in font pixels
+        bool shadowed = false;
+        bool bar = false;        // I, l, !: its width is its stroke, never scaled
+        int width = 0;           // in smooth pixels
+    };
+    void drawSmoothLine(RenderedText& out, const std::string& line, int y, int spaceWidth,
+                        const TextRenderOptions& options) const;
+    void drawSmoothWord(RenderedText& out, std::vector<SmoothLetter>& word, int y,
+                        const TextRenderOptions& options) const;
+    void drawSmoothGlyph(RenderedText& out, const SmoothLetter& letter, int left, int y,
                          const TextRenderOptions& options) const;
 
     uint8_t _maxHeight;
@@ -97,11 +109,12 @@ private:
     int _xRows = 0;     // height of x
     bool _capitalsOnly = false;
     float _widen = 1.0f; // master width factor relative to the cap height scale
+    int _shadowX = 1, _shadowY = 0; // one shadow direction for every smooth letter
     std::array<uint8_t, MAX_CHARS> _charWidths;
     std::array<uint32_t, MAX_CHARS> _charOffsets;
     std::vector<uint8_t> _charData;
     std::array<std::vector<uint8_t>, MAX_CHARS> _cachedGlyphs;
-    mutable std::unordered_map<int, std::vector<uint8_t>> _smoothGlyphs; // coverage by (scale, char)
+    mutable std::unordered_map<int, std::vector<uint8_t>> _smoothGlyphs; // coverage by (width, scale, char)
 };
 
 } // namespace Colonize

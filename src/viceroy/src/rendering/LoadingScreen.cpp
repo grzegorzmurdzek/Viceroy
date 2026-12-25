@@ -5,6 +5,9 @@
 #include "rendering/RenderUtils.h"
 
 #include <algorithm>
+#ifdef __amigaos__
+#include "platform_amiga_sizes.h"
+#endif
 
 namespace Viceroy {
 

@@ -20,6 +20,8 @@
 #include "SoundManager.h"
 #include "platform_amiga_settings.h"
 #include "platform_amiga_sleep.h"
+#include "platform_amiga_windows.h"
+#include "screens/GameScreen.h"
 #include "platform_amiga_upscale.h"
 #include "LoadingScreen.h"
 #include "game/AssetSetup.h"
@@ -27,6 +29,9 @@
 #include "game/OptionRegistry.h"
 #include "colonize/GameData.h"
 #include "Version.h"
+#ifdef __amigaos__
+#include "platform_amiga_sizes.h"
+#endif
 
 // Screen dimensions (2x original 320x200)
 constexpr int SCREEN_WIDTH = 640;
@@ -34,6 +39,10 @@ constexpr int SCREEN_HEIGHT = 400;
 
 #ifdef __amigaos__
 unsigned long __stack = 1000000;
+// Started from Workbench, libnix would open a console window for everything the
+// game prints: send it nowhere. A shell start still shows or redirects it.
+extern "C" char* __stdiowin;
+char* __stdiowin = const_cast<char*>("NIL:");
 #endif
 
 int main(int argc, char** argv) {
@@ -61,6 +70,7 @@ int main(int argc, char** argv) {
     bool cliResolutionOverride = false;
 #ifdef __amigaos__
     int mapField = 0;
+    std::string windowsMode, amigaData;
 #endif
 
     std::vector<std::string> args;
@@ -68,7 +78,9 @@ int main(int argc, char** argv) {
     // Settings written by ViceroyConfig; real command line arguments override them
     args = Viceroy::amigaSettingsArguments("PROGDIR:viceroy-amiga.cfg");
 #endif
-    args.insert(args.end(), argv + 1, argv + argc);
+    if (argc > 1) { // a Workbench start has argc 0
+        args.insert(args.end(), argv + 1, argv + argc);
+    }
 
     for (const std::string& arg : args) {
         if (arg == "--native" || arg == "--1x" || arg == "--320x200") {
@@ -86,6 +98,10 @@ int main(int argc, char** argv) {
 #ifdef __amigaos__
         } else if (arg.rfind("--fonts=", 0) == 0) {
             Viceroy::amigaSetSmoothFonts(arg.substr(8) == "smooth");
+        } else if (arg.rfind("--windows=", 0) == 0) {
+            windowsMode = arg.substr(10);
+        } else if (arg.rfind("--backdrop=", 0) == 0) {
+            amigaData = arg.substr(11);
         } else if (arg.rfind("--field=", 0) == 0) {
             mapField = std::atoi(arg.c_str() + 8);
 #endif
@@ -233,10 +249,28 @@ int main(int argc, char** argv) {
         windowFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     }
 
+#ifdef __amigaos__
+    if (windowsMode == "workbench" || windowsMode == "screen") {
+        if (Viceroy::amigaStartWindows(windowsMode == "screen", amigaData)) {
+            windowFlags = SDL_WINDOW_SHOWN; // several windows of one fixed size
+            Viceroy::amigaFitWindows(windowWidth, windowHeight);
+        } else {
+            std::cerr << "Windows need a screen of 15 bits or more: using one window" << std::endl;
+        }
+    }
+#endif
+
+    int createW = windowWidth, createH = windowHeight;
+#ifdef __amigaos__
+    int windowsScale = 1;
+    if (Viceroy::amigaWindowed()) {
+        Viceroy::amigaWindowCanvas(createW, createH, windowsScale);
+    }
+#endif
     SDL_Window* window = SDL_CreateWindow(
         "Colonization - Viceroy", 
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 
-        windowWidth, windowHeight, 
+        createW, createH, 
         windowFlags
     );
     if (window == nullptr) {
@@ -244,6 +278,12 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
+#ifdef __amigaos__
+    if (Viceroy::amigaWindowed()) {
+        Viceroy::amigaSetLogicalSize(window, windowWidth, windowHeight, windowsScale);
+    }
+    Viceroy::amigaArrangeWindows(window, nullptr);
+#endif
     // Start with text input inactive; ScreenManager enables SDL_StartTextInput() on demand
     // whenever a dialog or screen has a focused text input field.
     SDL_StopTextInput();
@@ -258,14 +298,14 @@ int main(int argc, char** argv) {
     float mapTileFactor = 1.0f;
     {
         const int fit = std::min(windowWidth / 320, windowHeight / 200);
-        if (mapField > 0 && fit >= 2) {
+        if (mapField > 0 && fit >= 2 && !Viceroy::amigaWindowed()) {
             const int tile = std::max(1, fit - mapField);
             mapTileFactor = static_cast<float>(tile) / static_cast<float>(fit);
         }
     }
-    renderer = Viceroy::amigaCreateUpscaledRenderer(window, mapTileFactor < 1.0f);
+    renderer = Viceroy::amigaCreateUpscaledRenderer(window, mapTileFactor < 1.0f || Viceroy::amigaWindowed());
     if (renderer != nullptr) {
-        clientConfig.setUiScale(0);
+        clientConfig.setUiScale(Viceroy::amigaWindowed() ? windowsScale : 0);
         Viceroy::amigaUseSmallFrame(renderer, true); // loading screen and menus
     }
     clientConfig.setSmoothMouseWheelZoomEnabled(true);
@@ -542,8 +582,25 @@ int main(int argc, char** argv) {
                 }
             }
 #endif
+#ifdef __amigaos__
+            bool recentreMap = false;
+            if (Viceroy::amigaWindowsResized(window, screenManager.getCurrentScreen(), recentreMap)) {
+                screenManager.refreshDisplayMetrics();
+                if (auto* top = screenManager.getCurrentScreen()) {
+                    const SDL_Rect vp = screenManager.getViewportForScreen(*top);
+                    dialogRenderer.setViewportSize(vp.w, vp.h,
+                                                   screenManager.getScaleXForScreen(*top),
+                                                   screenManager.getScaleYForScreen(*top));
+                    if (recentreMap) {
+                        static_cast<Viceroy::GameScreen*>(top)->recentreMap();
+                    }
+                }
+            }
+            Viceroy::amigaBeginPopups();
+#endif
             screenManager.render(renderer);
 #ifdef __amigaos__
+            Viceroy::amigaArrangeWindows(window, screenManager.getCurrentScreen());
             if (!Viceroy::amigaPresentUpscaled(window, renderer))
 #endif
             SDL_RenderPresent(renderer);

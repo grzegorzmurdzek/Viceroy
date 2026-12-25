@@ -63,6 +63,7 @@ private:
 public:
 
     void stepZoom(int direction);
+    void resetView(); // 100% zoom, centred on the active unit
     void changeZoomLevel(int newZoomLevel, int anchorScreenX, int anchorScreenY);
     void centerOnTile(int tileX, int tileY);
     void centerOnSelectedTile();

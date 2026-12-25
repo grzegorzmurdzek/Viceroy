@@ -1,4 +1,7 @@
 #include "GameMenu.h"
+#ifdef __amigaos__
+#include "platform_amiga_windows.h"
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -398,6 +401,9 @@ void GameMenu::render(SDL_Renderer* renderer) const {
             continue;
         }
 
+#ifdef __amigaos__
+        amigaPopup(renderer, layout.dropdownRect, false);
+#endif
         fillTiledRect(renderer, _screen.getAssetManager(), layout.dropdownRect, "WOODTILE.SS", 0, scaleX, scaleY, false);
         drawStrokedRect(renderer, menuBorder, std::max(1, static_cast<int>(std::min(scaleX, scaleY))), layout.dropdownRect);
 
@@ -507,6 +513,15 @@ MenuEventResult GameMenu::handleHotkey(char key) {
         }
     }
 
+    return result;
+}
+
+MenuEventResult GameMenu::pick(size_t section, size_t item) const {
+    MenuEventResult result;
+    if (section < _sections.size() && item < _sections[section].items.size() &&
+        _sections[section].items[item].enabled) {
+        populateResultFromItem(result, _sections[section].items[item]);
+    }
     return result;
 }
 

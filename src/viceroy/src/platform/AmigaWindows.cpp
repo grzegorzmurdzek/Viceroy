@@ -1,6 +1,7 @@
 #ifdef __amigaos__
 
 #include "platform_amiga_windows.h"
+#include "platform_amiga_panes.h"
 #include "platform_amiga_upscale.h"
 #include "screens/GameScreen.h"
 #include "widgets/GameMenu.h"
@@ -12,40 +13,14 @@
 #include <string>
 #include <vector>
 
-#ifndef __MORPHOS__
-// The windows themselves are made by our SDL driver (SDL_os3panes.h there).
-extern "C" {
-typedef struct SDL_OS3_Pane {
-    int id;
-    int kind;
-    int x, y, w, h;
-    int left, top;
-    const char* title;
-} SDL_OS3_Pane;
-int SDL_OS3_StartPanes(int own_screen, const Uint32* backdrop, int backdrop_w, int backdrop_h, const char* title);
-void SDL_OS3_PaneSpace(int* width, int* height, int* top, int* border_x, int* border_top, int* border_bottom);
-void SDL_OS3_SetPanes(SDL_Window* window, const SDL_OS3_Pane* panes, int count);
-int SDL_OS3_PaneSize(int id, int* width, int* height);
-void SDL_OS3_PaneMinimum(int width, int height);
-void SDL_OS3_SetScreenTitle(const char* title);
-typedef struct SDL_OS3_Menu {
-    int kind;
-    const char* label;
-    const char* key;
-    int enabled;
-    int code;
-} SDL_OS3_Menu;
-void SDL_OS3_SetMenus(const SDL_OS3_Menu* entries, int count);
-}
-#endif
+// The windows themselves: our SDL driver on AmigaOS 3, MorphosPanes.cpp there.
 
 namespace Viceroy {
 namespace {
 
 enum PaneKind { View = 0, Popup = 1, Compass = 2, Sized = 3 };
 enum PaneId { Whole = 1, Map, SmallMap, Info, Arrows, FirstPopup = 20 };
-enum MenuKind { MenuTitle = 0, MenuEntry = 1 };
-void* const kMenuEvent = reinterpret_cast<void*>(0x4D454E55); // SDL_OS3_MENU_EVENT
+enum MenuKind { MenuTitle = SDL_OS3_MENU_TITLE, MenuEntry = SDL_OS3_MENU_ITEM };
 
 struct PopupRect {
     SDL_Rect rect; // window pixels
@@ -218,7 +193,6 @@ std::vector<Uint32> loadBackdrop(std::string drawer) {
 
 // ---- which window shows what -----------------------------------------------
 
-#ifndef __MORPHOS__
 struct Space {
     int width, height, top, bx, bt, bb;
 };
@@ -280,21 +254,14 @@ void setMenus(const GameMenu* menu) {
     g_menus = signature;
     SDL_OS3_SetMenus(entries.empty() ? nullptr : entries.data(), static_cast<int>(entries.size()));
 }
-#endif
 
 } // namespace
 
 bool amigaStartWindows(bool ownScreen, const std::string& amigaData) {
-#ifdef __MORPHOS__
-    (void)ownScreen;
-    (void)amigaData;
-    return false;
-#else
     const std::vector<Uint32> backdrop = ownScreen ? loadBackdrop(amigaData) : std::vector<Uint32>{};
     g_windowed = SDL_OS3_StartPanes(ownScreen, backdrop.empty() ? nullptr : backdrop.data(), kBackWidth,
                                     kBackHeight, "Colonization") != 0;
     return g_windowed;
-#endif
 }
 
 bool amigaWindowed() {
@@ -302,7 +269,6 @@ bool amigaWindowed() {
 }
 
 void amigaFitWindows(int& width, int& height) {
-#ifndef __MORPHOS__
     if (!g_windowed) return;
     const Space s = space();
     int n = std::max(1, std::min(width / 320, height / 200));
@@ -318,9 +284,10 @@ void amigaFitWindows(int& width, int& height) {
     // the map window starts with all the screen the side column leaves
     g_mapW = std::max(240 * n, s.width - 80 * n - 4 * s.bx);
     g_mapH = std::max(192 * n, s.height - s.top - s.bt - std::max(s.bb, s.bt));
-#else
-    (void)width;
-    (void)height;
+#ifdef __MORPHOS__
+    if (!amigaPanesPicture(g_canvasW, g_canvasH)) {
+        g_windowed = false;
+    }
 #endif
 }
 
@@ -332,7 +299,6 @@ void amigaWindowCanvas(int& width, int& height, int& scale) {
 
 bool amigaWindowsResized(SDL_Window* window, Screen* screen, bool& recentre) {
     recentre = false;
-#ifndef __MORPHOS__
     if (!g_windowed) return false;
     int width = 320 * g_n, height = 200 * g_n; // every screen but the map
     if (auto* game = dynamic_cast<GameScreen*>(screen)) {
@@ -351,15 +317,10 @@ bool amigaWindowsResized(SDL_Window* window, Screen* screen, bool& recentre) {
     g_logicalH = height;
     amigaSetLogicalSize(window, width, height, g_n);
     return true;
-#else
-    (void)window;
-    (void)screen;
-    return false;
-#endif
 }
 
 int amigaMenuPick(const SDL_Event& event) {
-    if (!g_windowed || event.type != SDL_USEREVENT || event.user.data1 != kMenuEvent) {
+    if (!g_windowed || event.type != SDL_USEREVENT || event.user.data1 != SDL_OS3_MENU_EVENT) {
         return -1;
     }
     return event.user.code;
@@ -376,7 +337,6 @@ void amigaPopup(SDL_Renderer* renderer, const SDL_Rect& rect, bool framed) {
 }
 
 void amigaArrangeWindows(SDL_Window* window, Screen* screen) {
-#ifndef __MORPHOS__
     if (!g_windowed) return;
     const Space s = space();
     std::vector<SDL_OS3_Pane> panes;
@@ -413,10 +373,6 @@ void amigaArrangeWindows(SDL_Window* window, Screen* screen) {
     g_layout = layout;
     SDL_OS3_SetPanes(window, panes.data(), static_cast<int>(panes.size()));
     amigaInvalidateUpscaled(); // new windows, or a dialog gone: paint everything
-#else
-    (void)window;
-    (void)screen;
-#endif
 }
 
 } // namespace Viceroy

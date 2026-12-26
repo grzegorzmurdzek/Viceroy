@@ -21,6 +21,7 @@
 #include "platform_amiga_settings.h"
 #include "platform_amiga_sleep.h"
 #include "platform_amiga_windows.h"
+#include "platform_amiga_panes.h"
 #include "screens/GameScreen.h"
 #include "platform_amiga_upscale.h"
 #include "LoadingScreen.h"
@@ -270,6 +271,11 @@ int main(int argc, char** argv) {
     if (Viceroy::amigaWindowed()) {
         Viceroy::amigaWindowCanvas(createW, createH, windowsScale);
     }
+#ifdef __MORPHOS__
+    if (Viceroy::amigaWindowed()) {
+        windowFlags = SDL_WINDOW_HIDDEN; // the game opens the windows itself
+    }
+#endif
 #endif
     SDL_Window* window = SDL_CreateWindow(
         "Colonization - Viceroy", 
@@ -469,6 +475,21 @@ int main(int argc, char** argv) {
         screenManager.pushScreen(std::make_unique<Viceroy::OpeningCinematicScreen>());
     }
     screenManager.applyPendingTransitions();
+    // the opening is a film: the window gets its size gadget when it is over
+    bool sizeLocked = showOpeningCinematic;
+    bool sizeFixed = false;
+#ifdef __amigaos__
+    // the large frame for more map is made once, at the size the window opens with
+    sizeFixed = Viceroy::amigaLargeFrame() && !Viceroy::amigaWindowed();
+#ifdef __MORPHOS__
+    if (Viceroy::amigaWindowed()) {
+        sizeLocked = false; // touching the hidden SDL window would open it
+    }
+#endif
+#endif
+    if (sizeLocked || sizeFixed) {
+        SDL_SetWindowResizable(window, SDL_FALSE);
+    }
     progress(100, "done");
     loading.reset();
 
@@ -489,6 +510,11 @@ int main(int argc, char** argv) {
         lastTime = frameStart;
         
         // Process events
+#ifdef __MORPHOS__
+        if (Viceroy::amigaWindowed()) {
+            Viceroy::amigaPanesPump();
+        }
+#endif
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
 #ifdef __amigaos__
@@ -505,6 +531,11 @@ int main(int argc, char** argv) {
                 const Uint32 flags = SDL_GetWindowFlags(window);
                 const bool isFullscreenNow =
                     (flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) != 0;
+#ifdef __amigaos__
+                if (event.window.event == SDL_WINDOWEVENT_RESIZED && !isFullscreenNow) {
+                    Viceroy::amigaSnapWindow(window, event.window.data1, event.window.data2);
+                }
+#endif
                 if (event.window.event == SDL_WINDOWEVENT_RESIZED &&
                     !isFullscreenNow &&
                     event.window.data1 >= 320 && event.window.data2 >= 200 &&
@@ -543,6 +574,11 @@ int main(int argc, char** argv) {
             if (result == Viceroy::ScreenResult::Exit) {
                 running = false;
             }
+        }
+        if (sizeLocked && !dynamic_cast<Viceroy::OpeningCinematicScreen*>(
+                              screenManager.getCurrentScreen())) {
+            sizeLocked = false;
+            SDL_SetWindowResizable(window, sizeFixed ? SDL_FALSE : SDL_TRUE);
         }
 
         // Render

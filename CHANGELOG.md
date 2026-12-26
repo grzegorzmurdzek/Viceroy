@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- MorphOS: the Amiga layout with several system windows (map, small map, info, arrows and popups), system menus, and windows on Ambient or on an own screen.
+
+### Fixed
+- The window cannot be resized during the opening cinematic.
+- AmigaOS and MorphOS: a resized window snaps to a whole multiple of 320×200 and no longer keeps leftovers of the previous picture.
+
 ## [0.9.6] - 2026-12-23
 
 ### Added

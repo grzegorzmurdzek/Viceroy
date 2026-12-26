@@ -23,6 +23,10 @@ void amigaOverlayEnd(SDL_Renderer* renderer);
 bool amigaOverlayActive();
 // Letters at window resolution (needs an upscaling renderer to matter).
 void amigaSetSmoothFonts(bool enabled);
+// A window the user has resized: brings it to a whole number of 320x200 pictures
+// and enlarges by that from now on; width and height get the new size. Nothing
+// happens for a large frame or Amiga windows.
+void amigaSnapWindow(SDL_Window* window, Sint32& width, Sint32& height);
 // Shows the frame; does nothing for any other renderer.
 bool amigaPresentUpscaled(SDL_Window* window, SDL_Renderer* renderer);
 // Where what is drawn at rect with the renderer as it is now lands in the window.

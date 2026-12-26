@@ -46,6 +46,7 @@
 #include <iostream>
 #ifdef __amigaos__
 #include "platform_amiga_sizes.h"
+#include "platform_amiga_panes.h"
 #endif
 
 namespace Viceroy {
@@ -1954,6 +1955,9 @@ void GameScreen::renderDragCursor(SDL_Renderer *renderer) {
   const bool draw = wanted && _dragCursorTexture;
   if (draw != _dragCursorDrawn) {
     SDL_ShowCursor(draw ? SDL_DISABLE : SDL_ENABLE);
+#ifdef __MORPHOS__
+    amigaPanesPointer(!draw);
+#endif
     _dragCursorDrawn = draw;
   }
   if (!draw) {
@@ -1961,6 +1965,11 @@ void GameScreen::renderDragCursor(SDL_Renderer *renderer) {
   }
   int x = 0, y = 0, outputW = 320, outputH = 200;
   SDL_GetMouseState(&x, &y);
+#ifdef __MORPHOS__
+  if (amigaWindowed()) {
+    amigaPanesMouse(&x, &y); // our own windows: SDL has not seen the pointer
+  }
+#endif
   SDL_GetRendererOutputSize(renderer, &outputW, &outputH);
   // the mouse reports window pixels, which differ when the frame is upscaled
   if (SDL_Window *window = SDL_GetMouseFocus()) {
@@ -1982,6 +1991,9 @@ void GameScreen::cleanupCursors() {
 #ifdef __amigaos__
   if (_dragCursorDrawn) {
     SDL_ShowCursor(SDL_ENABLE);
+#ifdef __MORPHOS__
+    amigaPanesPointer(true);
+#endif
     _dragCursorDrawn = false;
   }
   if (_dragCursorTexture) {

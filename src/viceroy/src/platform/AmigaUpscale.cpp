@@ -1,6 +1,8 @@
 #ifdef __amigaos__
 
 #include "platform_amiga_upscale.h"
+#include "platform_amiga_panes.h"
+#include "platform_amiga_windows.h"
 #include "TextBlit.h"
 
 #include <algorithm>
@@ -80,6 +82,27 @@ bool readSmall(SDL_Renderer* renderer) {
                                 g_layer.data(), kWidth * 4) == 0;
 }
 
+// Where the finished frame goes: the window, or on MorphOS with Amiga windows
+// the picture they show parts of.
+SDL_Surface* screenSurface(SDL_Window* window) {
+#ifdef __MORPHOS__
+    if (amigaWindowed()) {
+        return amigaPanesSurface();
+    }
+#endif
+    return SDL_GetWindowSurface(window);
+}
+
+void showRects(SDL_Window* window, const SDL_Rect* rects, int count) {
+#ifdef __MORPHOS__
+    if (amigaWindowed()) {
+        amigaPanesShow(rects, count);
+        return;
+    }
+#endif
+    SDL_UpdateWindowSurfaceRects(window, rects, count);
+}
+
 } // namespace
 
 SDL_Renderer* amigaCreateUpscaledRenderer(SDL_Window* window, bool largeFrame) {
@@ -89,11 +112,17 @@ SDL_Renderer* amigaCreateUpscaledRenderer(SDL_Window* window, bool largeFrame) {
     if (!g_logicalW && (width < kWidth * 2 || height < kHeight * 2)) {
         return nullptr;
     }
-    SDL_Surface* screen = SDL_GetWindowSurface(window);
+    SDL_Surface* screen = screenSurface(window);
     if (!screen || screen->format->BytesPerPixel != 4) {
         SDL_DestroyWindowSurface(window);
         return nullptr;
     }
+#ifdef __MORPHOS__
+    if (amigaWindowed()) { // the hidden SDL window says nothing about the size
+        width = screen->w;
+        height = screen->h;
+    }
+#endif
     const int frameW = largeFrame ? width : kWidth;
     const int frameH = largeFrame ? height : kHeight;
     g_frame = SDL_CreateRGBSurfaceWithFormat(0, frameW, frameH, 32, screen->format->format);
@@ -374,12 +403,51 @@ void amigaWindowSize(SDL_Window* window, int* width, int* height) {
     SDL_GetWindowSize(window, width, height);
 }
 
+namespace {
+
+// Text blocks and smooth letters are made for one scale.
+void setScale(int scale) {
+    if (scale == g_scale) {
+        return;
+    }
+    for (auto& text : g_texts) {
+        if (text.second.texture) SDL_DestroyTexture(text.second.texture);
+    }
+    g_texts.clear(); // the text cache is emptied on resize and renders them again
+    g_scale = scale;
+    g_blocks.assign(static_cast<size_t>(kWidth) * kHeight * scale * scale, 0);
+    g_stamp.assign(kWidth * kHeight, 0);
+    g_key.assign(kWidth * kHeight, 0);
+    g_repaint = true;
+}
+
+} // namespace
+
+void amigaSnapWindow(SDL_Window* window, Sint32& width, Sint32& height) {
+    if (!g_renderer || g_small || g_logicalW) {
+        return;
+    }
+    // the nearest size, but no larger than the screen holds
+    int scale = std::min<int>((width + kWidth / 2) / kWidth, (height + kHeight / 2) / kHeight);
+    SDL_Rect screen;
+    if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(window), &screen) == 0) {
+        scale = std::min(scale, std::min(screen.w / kWidth, screen.h / kHeight));
+    }
+    scale = std::max(scale, 2);
+    if (width != scale * kWidth || height != scale * kHeight) {
+        width = scale * kWidth;
+        height = scale * kHeight;
+        SDL_SetWindowSize(window, width, height);
+    }
+    setScale(scale);
+}
+
 bool amigaPresentUpscaled(SDL_Window* window, SDL_Renderer* renderer) {
     if (!g_renderer || renderer != g_renderer) {
         return false;
     }
     SDL_RenderFlush(renderer);
-    SDL_Surface* screen = SDL_GetWindowSurface(window);
+    SDL_Surface* screen = screenSurface(window);
     if (!screen || screen->format->BytesPerPixel != 4) {
         return true;
     }
@@ -427,6 +495,12 @@ bool amigaPresentUpscaled(SDL_Window* window, SDL_Renderer* renderer) {
         usedRows = std::min(height, g_logicalH);
     }
 
+    // what the picture does not cover holds whatever was on the screen before
+    const bool wipe = g_repaint && !g_logicalW &&
+                      (screen->w > used * scale || screen->h > usedRows * scale);
+    if (wipe) {
+        SDL_FillRect(screen, nullptr, SDL_MapRGB(screen->format, 0, 0, 0));
+    }
     SDL_Rect* rects = g_rects.data();
     int count = 0;
     for (int y = 0; y < usedRows; ++y) {
@@ -493,8 +567,10 @@ bool amigaPresentUpscaled(SDL_Window* window, SDL_Renderer* renderer) {
     if (picture) {
         ++g_pass;
     }
-    if (count) {
-        SDL_UpdateWindowSurfaceRects(window, rects, count);
+    if (wipe) {
+        SDL_UpdateWindowSurface(window);
+    } else if (count) {
+        showRects(window, rects, count);
     }
     return true;
 }

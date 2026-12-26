@@ -3,7 +3,8 @@
 # Needs Docker, git and Python 3 with Pillow. No game data is packed.
 #   RELEASE=0.9.7  version of Viceroy the port is based on
 #   SDL2_68K=dir   an already built SDL2 tree (holds build/ and inc/)
-#   MOS_BUILD=2    number of the MorphOS build of that version
+#   AMIGA_BUILD=2  number of the AmigaOS build of that version
+#   MOS_BUILD=3    number of the MorphOS build of that version
 #   ONLY=mos       build just the MorphOS archive
 set -e
 cd "$(dirname "$0")/../.."
@@ -11,7 +12,8 @@ P=$PWD/ports/amiga
 OUT=$P/out
 SDL=${SDL2_68K:-$OUT/sdl2-68k}
 REL=${RELEASE:-0.9.7}
-MOSREL=$REL-mos${MOS_BUILD:-2}
+AMIREL=$REL-amiga${AMIGA_BUILD:-2}
+MOSREL=$REL-mos${MOS_BUILD:-3}
 M68=amigadev/crosstools:m68k-amigaos
 MOS=sacredbanana/amiga-compiler:ppc-morphos
 mkdir -p "$OUT/m68k" "$OUT/mos" "$SDL"
@@ -27,7 +29,7 @@ if [ "$ONLY" != mos ] && [ ! -f "$SDL/build/libSDL2.a" ]; then
 fi
 
 # the games
-[ "$ONLY" = mos ] || docker run --rm --network none -e VERSION="$REL-amiga1" -v "$PWD/src:/src:ro" -v "$SDL:/sdl:ro" \
+[ "$ONLY" = mos ] || docker run --rm --network none -e VERSION="$AMIREL" -v "$PWD/src:/src:ro" -v "$SDL:/sdl:ro" \
     -v "$OUT/m68k:/out" -v "$P:/port:ro" $M68 sh /port/game-m68k.sh
 docker run --rm --network none -e VERSION="$MOSREL" -v "$PWD/src:/src:ro" \
     -v "$OUT/mos:/out" -v "$P:/port:ro" $MOS sh -c 'sh /port/game-morphos.sh && /opt/ppc-morphos/bin/ppc-morphos-strip /out/viceroy'
@@ -57,7 +59,7 @@ pack() { # <binaries> <archive name>
     docker run --rm --network none -v "$S:/s:ro" -v "$OUT:/o" $MOS sh -c \
         "cd /s && lha aq1 --system-kanji-code=utf8 --archive-kanji-code=latin1 /o/$2.lha Viceroy Viceroy.info"
 }
-AMIGA=Viceroy-$REL-amiga1-AmigaOS3
+AMIGA=Viceroy-$AMIREL-AmigaOS3
 [ "$ONLY" = mos ] && AMIGA= || pack "$OUT/m68k" "$AMIGA"
 pack "$OUT/mos" "Viceroy-$MOSREL-MorphOS"
 # only the archives just built

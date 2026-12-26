@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Experimental ports to AmigaOS 3.x (m68k) and MorphOS (PowerPC): big-endian support, a native settings program in six languages, Amiga soundtrack modules, a larger map area with zoom, smooth fonts and an Amiga-style window layout. Build and packaging scripts are in `ports/amiga`.
 - MorphOS: the Amiga layout with several system windows (map, small map, info, arrows and popups), system menus, and windows on Ambient or on an own screen.
 
 ### Fixed

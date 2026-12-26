@@ -1,5 +1,8 @@
 # Viceroy
 
+> [!IMPORTANT]
+> **This fork carries an experimental port to AmigaOS 3.x and MorphOS**: see [ports/amiga](ports/amiga/README.md) and the [releases](https://github.com/grzegorzmurdzek/Viceroy/releases). The original project is [maximecarey/Viceroy](https://github.com/maximecarey/Viceroy).
+
 **Viceroy** is a modern, portable C++23 reimplementation of the classic 1994 turn-based strategy game **Sid Meier's Colonization**, originally created by Brian Reynolds and Sid Meier, and published by MicroProse.
 
 The project aims to faithfully preserve and modernize the original DOS game experience on contemporary operating systems (Linux, Windows, macOS) with native high-resolution presentation, cross-platform audio mixing, polyphonic General MIDI soundtrack playback, and comprehensive asset parsing tools.

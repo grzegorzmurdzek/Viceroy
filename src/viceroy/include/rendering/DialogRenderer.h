@@ -134,6 +134,13 @@ public:
      * The area the dialog covers, its portrait included.
      */
     SDL_Rect dialogBounds(const Dialog& dialog) const;
+#ifdef __amigaos__
+    // In windows the portrait stands in a box of its own, as the Amiga
+    // original had it; dialogParts gives both, false without a portrait.
+    void setPortraitBoxed(bool boxed) { _portraitBoxed = boxed; }
+    bool portraitBoxed() const { return _portraitBoxed; }
+    bool dialogParts(const Dialog& dialog, SDL_Rect& portrait, SDL_Rect& box) const;
+#endif
 
     /**
      * Return the option index at the given screen coordinate, if any.
@@ -307,6 +314,9 @@ private:
     float _scaleX = 1.0f;
     float _scaleY = 1.0f;
     bool _hasExplicitViewport = false;
+#ifdef __amigaos__
+    bool _portraitBoxed = false;
+#endif
     
     // Original game resolution
     static constexpr int ORIGINAL_WIDTH = 320;

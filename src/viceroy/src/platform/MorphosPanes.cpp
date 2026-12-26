@@ -78,7 +78,7 @@ Menus g_menus;
 char g_screenTitle[128] = "Colonization"; // Intuition keeps the pointer
 
 bool isView(int kind) {
-    return kind == SDL_OS3_PANE_VIEW || kind == SDL_OS3_PANE_SIZED;
+    return kind == SDL_OS3_PANE_VIEW || kind == SDL_OS3_PANE_SIZED || kind == SDL_OS3_PANE_TALL;
 }
 
 // ---- menus -------------------------------------------------------------------
@@ -405,8 +405,7 @@ int titleBorder() {
 
 // where a popup goes so that its content covers the same part of a view
 void overView(const SDL_OS3_Pane& spec, bool bordered, int& left, int& top) {
-    // a list without a border hangs from the bar above it
-    const int mx = spec.x + spec.w / 2, my = bordered ? spec.y + spec.h / 2 : spec.y - 1;
+    const int mx = spec.x + spec.w / 2, my = spec.y + spec.h / 2;
     left = (g.screen->Width - spec.w) / 2;
     top = (g.screen->Height - spec.h) / 2;
     for (int i = 0; i < g.count; ++i) {
@@ -429,6 +428,13 @@ void limitSize(struct Window* win) {
     const int h = g.minH + win->BorderTop + win->BorderBottom;
     WindowLimits(win, SDL_min(w, static_cast<int>(win->Width)), SDL_min(h, static_cast<int>(win->Height)),
                  g.screen->Width, g.screen->Height);
+}
+
+// the height only: from square to what the picture has below
+void limitHeight(struct Window* win, const SDL_OS3_Pane& spec) {
+    const int frame = win->BorderTop + win->BorderBottom;
+    WindowLimits(win, win->Width, SDL_min(frame + spec.w, static_cast<int>(win->Height)), win->Width,
+                 SDL_max(frame + g.screen->Height - spec.y, static_cast<int>(win->Height)));
 }
 
 void placePane(const SDL_OS3_Pane& spec, int& left, int& top) {
@@ -455,6 +461,7 @@ void openPane(Pane& pane) {
     const SDL_OS3_Pane& spec = pane.spec;
     const bool bordered = spec.title != nullptr, popup = spec.kind == SDL_OS3_PANE_POPUP;
     const bool sized = spec.kind == SDL_OS3_PANE_SIZED;
+    const bool tall = spec.kind == SDL_OS3_PANE_TALL;
     static struct IBox whole; // for the zoom gadget
     int left = 0, top = 0;
     placePane(spec, left, top);
@@ -470,8 +477,8 @@ void openPane(Pane& pane) {
         WA_DragBar, bordered, WA_DepthGadget, bordered, WA_Borderless, !bordered,
         WA_SmartRefresh, TRUE, WA_RMBTrap, TRUE, WA_ReportMouse, TRUE, WA_NewLookMenus, TRUE,
         WA_ScreenTitle, reinterpret_cast<IPTR>(g_screenTitle),
-        sized ? WA_SizeGadget : TAG_IGNORE, TRUE,
-        sized ? WA_SizeBBottom : TAG_IGNORE, TRUE,
+        sized || tall ? WA_SizeGadget : TAG_IGNORE, TRUE,
+        sized || tall ? WA_SizeBBottom : TAG_IGNORE, TRUE,
         sized ? WA_Zoom : TAG_IGNORE, reinterpret_cast<IPTR>(&whole),
         WA_AutoAdjust, TRUE,
         WA_Activate, !popup && spec.kind != SDL_OS3_PANE_COMPASS,
@@ -480,6 +487,7 @@ void openPane(Pane& pane) {
     pane.painted = false;
     if (!pane.win) return;
     if (sized) limitSize(pane.win);
+    if (tall) limitHeight(pane.win, spec);
     if (!popup) attachMenus(pane.win);
     if (spec.kind == SDL_OS3_PANE_COMPASS) drawCompass(pane.win, spec.w, spec.h);
 }
@@ -492,7 +500,7 @@ void keepWindow(Pane& next, const SDL_OS3_Pane& spec) {
         const bool samePart = sameSize && old.spec.x == spec.x && old.spec.y == spec.y;
         if (!old.win || old.spec.id != spec.id || old.spec.kind != spec.kind ||
             (old.spec.title != nullptr) != (spec.title != nullptr) ||
-            (spec.kind != SDL_OS3_PANE_SIZED && !sameSize) ||
+            (spec.kind != SDL_OS3_PANE_SIZED && spec.kind != SDL_OS3_PANE_TALL && !sameSize) ||
             (spec.kind == SDL_OS3_PANE_POPUP && !samePart)) {
             continue;
         }

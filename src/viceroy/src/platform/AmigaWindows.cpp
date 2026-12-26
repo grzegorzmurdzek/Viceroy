@@ -18,7 +18,7 @@
 namespace Viceroy {
 namespace {
 
-enum PaneKind { View = 0, Popup = 1, Compass = 2, Sized = 3 };
+enum PaneKind { View = 0, Popup = 1, Compass = 2, Sized = 3, Tall = 4 };
 enum PaneId { Whole = 1, Map, SmallMap, Info, Arrows, FirstPopup = 20 };
 enum MenuKind { MenuTitle = SDL_OS3_MENU_TITLE, MenuEntry = SDL_OS3_MENU_ITEM };
 
@@ -35,6 +35,7 @@ int g_n = 1;                        // window pixels per picture pixel
 int g_logicalW = 0, g_logicalH = 0; // what the game lays itself out for
 int g_canvasW = 0, g_canvasH = 0;   // the most that can ever be
 int g_mapW = 0, g_mapH = 0;         // the map window, as large as last seen
+int g_infoH = 0;                    // and the height of the information window
 
 // ---- the background picture of the Amiga original --------------------------
 
@@ -208,14 +209,14 @@ Space space() {
 // below it the information, below that the arrows.
 void addMapScreen(std::vector<SDL_OS3_Pane>& panes, const Space& s, const char* place) {
     const int n = g_n, sideW = 80 * n, menuH = 8 * n;
-    const int smallH = 42 * n, infoH = 150 * n;
+    const int smallH = 42 * n, infoH = 150 * n; // as it first opens
     const int sideX = g_logicalW - sideW; // in the picture, not on the screen
     const int side = std::max(0, s.width - sideW - 2 * s.bx);
     SDL_OS3_PaneMinimum(240 * n, 192 * n);
     panes.push_back({Map, Sized, 0, menuH, sideX, g_logicalH - menuH, 0, s.top, "New World"});
     panes.push_back({SmallMap, View, sideX, menuH, sideW, smallH, side, s.top, place});
     const int infoTop = s.top + s.bt + smallH + s.bb;
-    panes.push_back({Info, View, sideX, menuH + smallH, sideW, infoH, side, infoTop, "Info"});
+    panes.push_back({Info, Tall, sideX, menuH + smallH, sideW, g_infoH, side, infoTop, "Info"});
 
     const int arrowsW = std::min(sideW, 39 * n), arrowsH = 30 * n;
     const int underInfo = infoTop + s.bt + infoH + s.bb;
@@ -284,6 +285,7 @@ void amigaFitWindows(int& width, int& height) {
     // the map window starts with all the screen the side column leaves
     g_mapW = std::max(240 * n, s.width - 80 * n - 4 * s.bx);
     g_mapH = std::max(192 * n, s.height - s.top - s.bt - std::max(s.bb, s.bt));
+    g_infoH = 150 * n;
 #ifdef __MORPHOS__
     if (!amigaPanesPicture(g_canvasW, g_canvasH)) {
         g_windowed = false;
@@ -309,14 +311,31 @@ bool amigaWindowsResized(SDL_Window* window, Screen* screen, bool& recentre) {
             g_mapH = mapH;
             recentre = true;
         }
+        int infoW = 0, infoH = 0;
+        if (SDL_OS3_PaneSize(Info, &infoW, &infoH)) g_infoH = infoH;
         width = std::min(g_canvasW, std::max(width, g_mapW + 80 * g_n));
-        height = std::min(g_canvasH, std::max(height, g_mapH + 8 * g_n));
+        height = std::min(g_canvasH, std::max({height, g_mapH + 8 * g_n, amigaPanelLines() * g_n}));
     }
     if (width == g_logicalW && height == g_logicalH) return recentre;
     g_logicalW = width;
     g_logicalH = height;
     amigaSetLogicalSize(window, width, height, g_n);
     return true;
+}
+
+int amigaMapViewHeight() {
+    return g_windowed ? g_mapH : 0;
+}
+
+int amigaPanelLines() {
+    // the menu bar and the small map, then whole lines of the information
+    return g_windowed ? 50 + g_infoH / g_n : 0;
+}
+
+void amigaWindowBorders(int& side, int& title) {
+    const Space s = space();
+    side = s.bx;
+    title = s.bt;
 }
 
 int amigaMenuPick(const SDL_Event& event) {

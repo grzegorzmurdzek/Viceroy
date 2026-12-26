@@ -1,4 +1,7 @@
 #include "MapCameraController.h"
+#ifdef __amigaos__
+#include "platform_amiga_windows.h"
+#endif
 
 namespace Viceroy {
 
@@ -62,7 +65,13 @@ SDL_Rect MapCameraController::getViewportRect(int screenWidth, int screenHeight,
     const int menuBarH = static_cast<int>(std::lround(static_cast<float>(kViewportY) * safeScaleY));
     const int sidePanelW = static_cast<int>(std::lround(80.0f * safeScaleX));
     const int vpW = std::max(1, screenWidth - sidePanelW);
-    const int vpH = std::max(1, screenHeight - menuBarH);
+    int vpH = std::max(1, screenHeight - menuBarH);
+#ifdef __amigaos__
+    // a tall information window makes the picture higher than the map window
+    if (amigaMapViewHeight() > 0) {
+        vpH = std::min(vpH, amigaMapViewHeight());
+    }
+#endif
     return SDL_Rect{0, menuBarH, vpW, vpH};
 }
 

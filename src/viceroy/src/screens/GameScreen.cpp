@@ -1012,8 +1012,8 @@ void GameScreen::render(SDL_Renderer *renderer) {
 #ifdef __amigaos__
   // The map covers most of the background and painting all of it is slow: the
   // wood is only needed behind the menu bar and the side panel.
-  auto paintBackgroundEdges = [this, renderer] {
-    for (const SDL_Rect &strip : {SDL_Rect{0, 0, 240, 8}, SDL_Rect{240, 0, 80, 200}}) {
+  auto paintBackgroundEdges = [this, renderer](int rows) {
+    for (const SDL_Rect &strip : {SDL_Rect{0, 0, 240, 8}, SDL_Rect{240, 0, 80, rows}}) {
       SDL_RenderSetClipRect(renderer, &strip);
       renderBackground(renderer);
     }
@@ -1025,7 +1025,7 @@ void GameScreen::render(SDL_Renderer *renderer) {
     int width = 320, height = 200;
     getScreenSize(width, height);
     if (width == 320 && height == 200) {
-      paintBackgroundEdges();
+      paintBackgroundEdges(200);
     } else {
       Screen::render(renderer);
     }
@@ -1067,11 +1067,14 @@ void GameScreen::render(SDL_Renderer *renderer) {
   ScreenManager *layers = amigaLargeFrame() ? getScreenManager() : nullptr;
   DisplayMetrics fullMetrics;
   if (layers) {
-    amigaOverlayBegin(renderer);
-    fullMetrics = layers->swapDisplayMetrics(
-        ScreenManager::computeDisplayMetrics(320, 200, 320, 200, 0, false));
+    // more than 200 lines when the information window was made taller
+    const int rows = std::max(200, amigaPanelLines());
+    amigaOverlayBegin(renderer, rows);
+    DisplayMetrics panel = ScreenManager::computeDisplayMetrics(320, 200, 320, 200, 0, false);
+    panel.outputHeight = panel.windowHeight = panel.fixedViewport.h = rows;
+    fullMetrics = layers->swapDisplayMetrics(panel);
     getScreenSize(screenWidth, screenHeight);
-    paintBackgroundEdges();
+    paintBackgroundEdges(rows);
   }
 #endif
   _sidePanel.render(renderer);

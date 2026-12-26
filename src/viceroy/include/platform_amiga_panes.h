@@ -12,6 +12,7 @@ extern "C" {
 #define SDL_OS3_PANE_POPUP   1 /* lies over the views, which keep what was there */
 #define SDL_OS3_PANE_COMPASS 2 /* eight arrows and a centre, drawn by the layer */
 #define SDL_OS3_PANE_SIZED   3 /* a view the user may enlarge */
+#define SDL_OS3_PANE_TALL    4 /* a view the user may make taller or lower */
 
 typedef struct SDL_OS3_Pane {
     int id;            /* the window stays open while id, size and kind stay */

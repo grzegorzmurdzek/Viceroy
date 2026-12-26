@@ -23,6 +23,10 @@ SDL_Texture* g_small = nullptr; // large frame: 320x200 target for the interface
 bool g_usingSmall = false;
 bool g_overlay = false;
 std::vector<Uint32> g_layer;    // pixels read back from g_small (ARGB)
+SDL_Texture* g_tall = nullptr;  // the interface when it is higher than 200 lines
+int g_tallRows = 0;
+int g_rows = kHeight;           // lines the buffers below hold
+int g_overlayRows = kHeight;    // lines of the interface now being drawn
 std::vector<Uint32> g_shown;
 std::vector<SDL_Rect> g_rects;
 bool g_repaint = true;
@@ -146,7 +150,7 @@ SDL_Renderer* amigaCreateUpscaledRenderer(SDL_Window* window, bool largeFrame) {
     if (!g_logicalW) {
         g_scale = std::max(1, std::min(width / kWidth, height / kHeight));
     }
-    g_blocks.assign(static_cast<size_t>(kWidth) * kHeight * g_scale * g_scale, 0);
+    g_blocks.assign(static_cast<size_t>(kWidth) * g_rows * g_scale * g_scale, 0);
     g_after.assign(kWidth * kHeight, 0);
     g_stamp.assign(kWidth * kHeight, 0);
     g_anchor.assign(kWidth * kHeight, 0);
@@ -176,9 +180,35 @@ bool amigaOverlayActive() {
     return g_overlay;
 }
 
-void amigaOverlayBegin(SDL_Renderer* renderer) {
+void amigaOverlayBegin(SDL_Renderer* renderer, int rows) {
     g_overlay = true;
-    SDL_SetRenderTarget(renderer, g_small);
+    g_overlayRows = std::max(rows, kHeight);
+    SDL_Texture* target = g_small;
+    if (g_overlayRows > kHeight) {
+        if (g_overlayRows != g_tallRows) {
+            if (g_tall) SDL_DestroyTexture(g_tall);
+            g_tall = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888,
+                                       SDL_TEXTUREACCESS_TARGET, kWidth, g_overlayRows);
+            g_tallRows = g_tall ? g_overlayRows : 0;
+        }
+        if (g_tall) {
+            target = g_tall;
+        } else {
+            g_overlayRows = kHeight;
+        }
+    }
+    if (g_overlayRows > g_rows) { // the buffers only grow
+        g_rows = g_overlayRows;
+        const size_t pixels = static_cast<size_t>(kWidth) * g_rows;
+        g_layer.resize(pixels, 0);
+        g_blocks.resize(pixels * g_scale * g_scale, 0);
+        g_after.resize(pixels, 0);
+        g_stamp.resize(pixels, 0);
+        g_anchor.resize(pixels, 0);
+        g_owner.resize(pixels, 0);
+        g_key.resize(pixels, 0);
+    }
+    SDL_SetRenderTarget(renderer, target);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
     SDL_RenderClear(renderer);
 }
@@ -195,7 +225,7 @@ void amigaOverlayEnd(SDL_Renderer* renderer) {
     // in windows the side panel stands at the right edge of the map window
     const int sideShift = g_logicalW ? std::max(0, g_logicalW - kWidth * scale) : 0;
     const int sideStart = kWidth - kWidth / 4;
-    for (int y = 0; y < kHeight; ++y) {
+    for (int y = 0; y < g_overlayRows && (y + 1) * scale <= g_frame->h; ++y) {
         const Uint32* src = &g_layer[static_cast<size_t>(y) * kWidth];
         for (int x = 0; x < kWidth;) {
             if (!(src[x] >> 24)) { // nothing drawn: the map stays visible
@@ -298,7 +328,7 @@ void copyText(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Rect* src,
         }
         return;
     }
-    SDL_Rect area{0, 0, kWidth, kHeight}, visible;
+    SDL_Rect area{0, 0, kWidth, target && target == g_tall ? g_tallRows : kHeight}, visible;
     if (SDL_RenderIsClipEnabled(renderer)) {
         SDL_Rect clip;
         SDL_RenderGetClipRect(renderer, &clip);
@@ -368,7 +398,8 @@ void copyText(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Rect* src,
 
 SDL_Rect amigaToWindow(SDL_Renderer* renderer, const SDL_Rect& rect) {
     // the 320x200 picture and what is drawn over a large frame get enlarged
-    const bool enlarged = renderer == g_renderer && (!g_small || SDL_GetRenderTarget(renderer) == g_small);
+    SDL_Texture* target = renderer == g_renderer ? SDL_GetRenderTarget(renderer) : nullptr;
+    const bool enlarged = renderer == g_renderer && (!g_small || target == g_small || (g_tall && target == g_tall));
     const int scale = enlarged ? g_scale : 1;
     return SDL_Rect{rect.x * scale, rect.y * scale, rect.w * scale, rect.h * scale};
 }
@@ -415,9 +446,9 @@ void setScale(int scale) {
     }
     g_texts.clear(); // the text cache is emptied on resize and renders them again
     g_scale = scale;
-    g_blocks.assign(static_cast<size_t>(kWidth) * kHeight * scale * scale, 0);
-    g_stamp.assign(kWidth * kHeight, 0);
-    g_key.assign(kWidth * kHeight, 0);
+    g_blocks.assign(static_cast<size_t>(kWidth) * g_rows * scale * scale, 0);
+    g_stamp.assign(kWidth * g_rows, 0);
+    g_key.assign(kWidth * g_rows, 0);
     g_repaint = true;
 }
 

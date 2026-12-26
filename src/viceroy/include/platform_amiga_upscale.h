@@ -17,7 +17,7 @@ bool amigaLargeFrame();
 // With a large frame: draw the following frames at 320x200 or at window size.
 void amigaUseSmallFrame(SDL_Renderer* renderer, bool small);
 // Large frame only: what is drawn between these two is enlarged over the frame.
-void amigaOverlayBegin(SDL_Renderer* renderer);
+void amigaOverlayBegin(SDL_Renderer* renderer, int rows); // rows: 200 or more
 void amigaOverlayEnd(SDL_Renderer* renderer);
 // Between the two the sizes are those of the 320x200 layer, not of the screen.
 bool amigaOverlayActive();

@@ -182,10 +182,10 @@ SidePanelWidget::PanelLayout SidePanelWidget::computeLayout(int screenWidth, int
                                                           float scaleX, float scaleY) {
     PanelLayout layout;
 #ifdef __amigaos__
-    // In windows the panel keeps its 200 lines however large the map window
-    // is: clicks have to be where it is drawn.
+    // In windows the panel ends where its window does, however large the map
+    // window is: clicks have to be where it is drawn.
     if (amigaWindowed() && scaleY > 0.0f) {
-        screenHeight = std::min(screenHeight, static_cast<int>(std::lround(200.0f * scaleY)));
+        screenHeight = std::min(screenHeight, static_cast<int>(std::lround(amigaPanelLines() * scaleY)));
     }
 #endif
     layout.scaleX = (scaleX > 0.0f) ? scaleX : (static_cast<float>(screenWidth) / 320.0f);

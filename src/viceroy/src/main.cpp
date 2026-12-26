@@ -633,6 +633,9 @@ int main(int argc, char** argv) {
 #endif
 #ifdef __amigaos__
             bool recentreMap = false;
+            // over the map in windows the portraits have windows of their own
+            dialogRenderer.setPortraitBoxed(Viceroy::amigaWindowed() &&
+                dynamic_cast<Viceroy::GameScreen*>(screenManager.getCurrentScreen()) != nullptr);
             if (Viceroy::amigaWindowsResized(window, screenManager.getCurrentScreen(), recentreMap)) {
                 screenManager.refreshDisplayMetrics();
                 if (auto* top = screenManager.getCurrentScreen()) {

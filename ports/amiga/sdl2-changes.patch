@@ -520,10 +520,10 @@ index 9de14c41..ef48e79e 100644
  
 diff --git a/src/video/amigaos3/SDL_os3panes.c b/src/video/amigaos3/SDL_os3panes.c
 new file mode 100644
-index 00000000..6f33c553
+index 00000000..ae462ab9
 --- /dev/null
 +++ b/src/video/amigaos3/SDL_os3panes.c
-@@ -0,0 +1,895 @@
+@@ -0,0 +1,904 @@
 +/*
 +  SDL2 Video Driver -- AmigaOS 3.x (CyberGraphX)
 +  Panes: see SDL_os3panes.h. Needs a screen of 15 bits or more.
@@ -587,7 +587,8 @@ index 00000000..6f33c553
 +    (IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE | IDCMP_ACTIVEWINDOW | \
 +     IDCMP_MENUPICK | IDCMP_NEWSIZE)
 +
-+#define IS_VIEW(kind) ((kind) == SDL_OS3_PANE_VIEW || (kind) == SDL_OS3_PANE_SIZED)
++#define IS_VIEW(kind) ((kind) == SDL_OS3_PANE_VIEW || (kind) == SDL_OS3_PANE_SIZED || \
++                       (kind) == SDL_OS3_PANE_TALL)
 +
 +int OS3_PanesActive(void)
 +{
@@ -1045,8 +1046,7 @@ index 00000000..6f33c553
 +static void OS3_OverView(const SDL_OS3_Pane *spec, int bordered, int *left, int *top)
 +{
 +    struct Screen *screen = os3_panes.screen;
-+    /* a list without a border hangs from the bar above it */
-+    int mx = spec->x + spec->w / 2, my = bordered ? spec->y + spec->h / 2 : spec->y - 1;
++    int mx = spec->x + spec->w / 2, my = spec->y + spec->h / 2;
 +    int i;
 +
 +    *left = (screen->Width - spec->w) / 2;
@@ -1128,6 +1128,7 @@ index 00000000..6f33c553
 +    int bordered = spec->title != NULL;
 +    int popup = spec->kind == SDL_OS3_PANE_POPUP;
 +    int sized = spec->kind == SDL_OS3_PANE_SIZED;
++    int tall = spec->kind == SDL_OS3_PANE_TALL;
 +    static struct IBox whole; /* for the zoom gadget */
 +    int width = spec->w, height = spec->h;
 +    int left = spec->left, top = spec->top;
@@ -1170,8 +1171,8 @@ index 00000000..6f33c553
 +        WA_ReportMouse, TRUE,
 +        WA_NewLookMenus, TRUE,
 +        WA_ScreenTitle, (ULONG)os3_screen_title,
-+        sized ? WA_SizeGadget : TAG_IGNORE, TRUE,
-+        sized ? WA_SizeBBottom : TAG_IGNORE, TRUE,
++        (sized || tall) ? WA_SizeGadget : TAG_IGNORE, TRUE,
++        (sized || tall) ? WA_SizeBBottom : TAG_IGNORE, TRUE,
 +        sized ? WA_Zoom : TAG_IGNORE, (ULONG)&whole,
 +        WA_AutoAdjust,  TRUE,
 +        WA_Activate,    (ULONG)(!popup && spec->kind != SDL_OS3_PANE_COMPASS),
@@ -1180,6 +1181,13 @@ index 00000000..6f33c553
 +    pane->painted = 0;
 +    if (pane->win && sized) {
 +        OS3_MakeSizable(pane->win, screen);
++    }
++    if (pane->win && tall) {
++        /* the height only: from square to what the picture has below */
++        int frame = pane->win->BorderTop + pane->win->BorderBottom;
++        WindowLimits(pane->win, pane->win->Width,
++                     SDL_min(frame + spec->w, pane->win->Height), pane->win->Width,
++                     SDL_max(frame + screen->Height - spec->y, pane->win->Height));
 +    }
 +    if (!popup) {
 +        OS3_AttachMenus(pane->win);
@@ -1212,6 +1220,7 @@ index 00000000..6f33c553
 +            if (old->win && old->spec.id == panes[i].id &&
 +                old->spec.kind == panes[i].kind &&
 +                (panes[i].kind == SDL_OS3_PANE_SIZED ||
++                 panes[i].kind == SDL_OS3_PANE_TALL ||
 +                 (old->spec.w == panes[i].w && old->spec.h == panes[i].h)) &&
 +                (old->spec.title != NULL) == (panes[i].title != NULL) &&
 +                (panes[i].kind != SDL_OS3_PANE_POPUP ||
@@ -1421,10 +1430,10 @@ index 00000000..6f33c553
 +#endif /* SDL_VIDEO_DRIVER_AMIGAOS3 */
 diff --git a/src/video/amigaos3/SDL_os3panes.h b/src/video/amigaos3/SDL_os3panes.h
 new file mode 100644
-index 00000000..7b703182
+index 00000000..1ce7e794
 --- /dev/null
 +++ b/src/video/amigaos3/SDL_os3panes.h
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,72 @@
 +/*
 +  SDL2 Video Driver -- AmigaOS 3.x
 +  Panes: one SDL window shown as several Intuition windows, each with a part
@@ -1443,6 +1452,7 @@ index 00000000..7b703182
 +#define SDL_OS3_PANE_POPUP   1 /* lies over the views, which keep what was there */
 +#define SDL_OS3_PANE_COMPASS 2 /* eight arrows and a centre, drawn here */
 +#define SDL_OS3_PANE_SIZED   3 /* a view the user may enlarge; w, h: smallest */
++#define SDL_OS3_PANE_TALL    4 /* a view the user may make taller or lower */
 +
 +typedef struct SDL_OS3_Pane {
 +    int id;            /* the window stays open while id, size and kind stay */

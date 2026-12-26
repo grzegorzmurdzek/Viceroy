@@ -9,12 +9,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - Experimental ports to AmigaOS 3.x (m68k) and MorphOS (PowerPC): big-endian support, a native settings program in six languages, Amiga soundtrack modules, a larger map area with zoom, smooth fonts and an Amiga-style window layout. Build and packaging scripts are in `ports/amiga`.
 - MorphOS: the Amiga layout with several system windows (map, small map, info, arrows and popups), system menus, and windows on Ambient or on an own screen.
+- AmigaOS and MorphOS: the information window of the window layout can be made taller or lower, to list more or fewer units.
 
 ### Fixed
 - The window cannot be resized during the opening cinematic.
 - AmigaOS and MorphOS: the arrow buttons of the window layout look pressed while held.
 - MorphOS: the settings program keeps the saved window layout instead of going back to one window.
 - MorphOS: the backdrop of an own screen keeps the proportions of the original picture and is smoothed, instead of being stretched to the screen.
+- AmigaOS and MorphOS: in the window layout an advisor portrait stands in a red box of its own, as in the Amiga original, instead of showing the map around it.
 - AmigaOS and MorphOS: a resized window snaps to a whole multiple of 320×200 and no longer keeps leftovers of the previous picture.
 
 ## [0.9.7] - 2026-12-24

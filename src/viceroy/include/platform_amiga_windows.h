@@ -23,6 +23,12 @@ void amigaWindowCanvas(int& width, int& height, int& scale);
 // True when the game has to lay itself out anew, for the screen now shown or
 // for another size of the map window; recentre then says to show the unit.
 bool amigaWindowsResized(SDL_Window* window, Screen* screen, bool& recentre);
+// 0 when not in windows. The height of the map window in pixels of the picture,
+// and the lines of the side panel down to the bottom of the information window.
+int amigaMapViewHeight();
+int amigaPanelLines();
+// Pixels the side border and the title bar of a window take.
+void amigaWindowBorders(int& side, int& title);
 // The item picked in the system menu as section * 256 + item, else -1.
 int amigaMenuPick(const SDL_Event& event);
 // Dialogs report where they were drawn, in the coordinates of the renderer.

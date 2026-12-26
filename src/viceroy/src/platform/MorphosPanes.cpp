@@ -34,7 +34,8 @@ const char kScreenName[] = "VICEROY";
 // Our own greys: on a new screen MorphOS's frame pens are nearly as light as
 // its background.
 constexpr ULONG kBackground = 0xFF8A8F96, kFace = 0xFFB8BCC2, kShine = 0xFFF4F4F4, kShadow = 0xFF404448,
-                kCentre = 0xFF6FA8DC;
+                kCentre = 0xFF6FA8DC,
+                kCentreDown = 0xFF4A82B8, kFaceDown = 0xFF90959D;
 constexpr ULONG kPaneIdcmp = IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE | IDCMP_ACTIVEWINDOW |
                              IDCMP_INACTIVEWINDOW | IDCMP_MENUPICK | IDCMP_NEWSIZE;
 
@@ -293,27 +294,33 @@ void drawGlyph(struct RastPort* rp, int dx, int dy, int x, int y, int w, int h) 
     }
 }
 
-void drawButton(struct RastPort* rp, int dx, int dy, int x, int y, int w, int h) {
+void drawButton(struct RastPort* rp, int dx, int dy, int x, int y, int w, int h, bool down) {
     const bool centre = !dx && !dy;
-    fill(rp, x, y, w, h, kShadow);
-    fill(rp, x, y, w - 1, h - 1, kShine);
-    fill(rp, x + 1, y + 1, w - 2, h - 2, centre ? kCentre : kFace);
-    drawGlyph(rp, dx, dy, x, y, w, h);
+    // held down: the light comes from the other side and the arrow sinks a dot
+    fill(rp, x, y, w, h, down ? kShine : kShadow);
+    fill(rp, x, y, w - 1, h - 1, down ? kShadow : kShine);
+    fill(rp, x + 1, y + 1, w - 2, h - 2,
+         centre ? (down ? kCentreDown : kCentre) : (down ? kFaceDown : kFace));
+    drawGlyph(rp, dx, dy, x + down, y + down, w, h);
+}
+
+int g_compassDown = -1; // the button drawn as held, 0..8
+
+// one of the nine buttons, row by row
+void drawCell(struct Window* win, int w, int h, int cell, bool down) {
+    struct DrawInfo* info = GetScreenDrawInfo(win->WScreen);
+    if (!info) return;
+    const int cw = w / 3, ch = h / 3, cx = cell % 3, cy = cell / 3;
+    SetAPen(win->RPort, info->dri_Pens[TEXTPEN]); // for the arrow
+    drawButton(win->RPort, cx - 1, cy - 1, win->BorderLeft + cx * cw, win->BorderTop + cy * ch, cw, ch, down);
+    FreeScreenDrawInfo(win->WScreen, info);
 }
 
 // eight direction buttons around the one for "wait"
 void drawCompass(struct Window* win, int w, int h) {
-    struct DrawInfo* info = GetScreenDrawInfo(win->WScreen);
-    if (!info) return;
-    const int cw = w / 3, ch = h / 3;
     fill(win->RPort, win->BorderLeft, win->BorderTop, w, h, kShadow);
-    SetAPen(win->RPort, info->dri_Pens[TEXTPEN]); // for the arrows
-    for (int cy = 0; cy < 3; ++cy) {
-        for (int cx = 0; cx < 3; ++cx) {
-            drawButton(win->RPort, cx - 1, cy - 1, win->BorderLeft + cx * cw, win->BorderTop + cy * ch, cw, ch);
-        }
-    }
-    FreeScreenDrawInfo(win->WScreen, info);
+    for (int cell = 0; cell < 9; ++cell) drawCell(win, w, h, cell, false);
+    g_compassDown = -1;
 }
 
 // ---- opening -----------------------------------------------------------------
@@ -494,6 +501,17 @@ int panePoint(struct Window* from, int mx, int my, int* x, int* y) {
     *x = compass ? px * 3 / pane->spec.w : pane->spec.x + px;
     *y = compass ? py * 3 / pane->spec.h : pane->spec.y + py;
     return pane->spec.kind;
+}
+
+void compassPress(int cell) {
+    if (cell == g_compassDown) return;
+    for (int i = 0; i < g.count; ++i) {
+        const Pane& pane = g.panes[i];
+        if (!pane.win || pane.spec.kind != SDL_OS3_PANE_COMPASS) continue;
+        if (g_compassDown >= 0) drawCell(pane.win, pane.spec.w, pane.spec.h, g_compassDown, false);
+        if (cell >= 0) drawCell(pane.win, pane.spec.w, pane.spec.h, cell, true);
+    }
+    g_compassDown = cell;
 }
 
 void paneRelease() {

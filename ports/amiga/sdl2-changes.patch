@@ -156,7 +156,7 @@ index ee67c444..305d345d 100644
  
  #define atan            SDL_uclibc_atan
 diff --git a/src/video/amigaos3/SDL_os3events.c b/src/video/amigaos3/SDL_os3events.c
-index 67c7014d..b9f6ba4e 100644
+index 67c7014d..a77ded49 100644
 --- a/src/video/amigaos3/SDL_os3events.c
 +++ b/src/video/amigaos3/SDL_os3events.c
 @@ -19,6 +19,7 @@
@@ -247,7 +247,7 @@ index 67c7014d..b9f6ba4e 100644
  /* Translate IDCMP_MOUSEBUTTONS code to SDL mouse button event. */
  static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
  {
-@@ -219,6 +279,73 @@ static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
+@@ -219,6 +279,80 @@ static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
      SDL_SendMouseButton(sdlwin, 0, state, button);
  }
  
@@ -267,8 +267,15 @@ index 67c7014d..b9f6ba4e 100644
 +    int x = 0, y = 0;
 +    int kind = OS3_PanesPoint(from, msg->MouseX, msg->MouseY, &x, &y);
 +
++    /* let go of an arrow button wherever the button comes up */
++    if ((msg->Class == IDCMP_MOUSEBUTTONS &&
++         msg->Code == (IECODE_LBUTTON | IECODE_UP_PREFIX)) ||
++        (msg->Class == IDCMP_MOUSEMOVE && !(msg->Qualifier & IEQUALIFIER_LEFTBUTTON))) {
++        OS3_PanesCompass(-1);
++    }
 +    if (kind == SDL_OS3_PANE_COMPASS) {
 +        if (msg->Class == IDCMP_MOUSEBUTTONS && msg->Code == IECODE_LBUTTON) {
++            OS3_PanesCompass(y * 3 + x); /* seen before the move is made */
 +            SDL_SendKeyboardKey(SDL_PRESSED, os3_compass_keys[y * 3 + x]);
 +            SDL_SendKeyboardKey(SDL_RELEASED, os3_compass_keys[y * 3 + x]);
 +        }
@@ -321,7 +328,7 @@ index 67c7014d..b9f6ba4e 100644
  void OS3_PumpEvents(_THIS)
  {
      SDL_Window      *sdlwin;
-@@ -226,12 +353,18 @@ void OS3_PumpEvents(_THIS)
+@@ -226,12 +360,18 @@ void OS3_PumpEvents(_THIS)
      struct IntuiMessage *imsg;
      ULONG  class;
      UWORD  code;
@@ -340,7 +347,7 @@ index 67c7014d..b9f6ba4e 100644
          if (!data || !data->window) {
              continue;
          }
-@@ -242,8 +375,16 @@ void OS3_PumpEvents(_THIS)
+@@ -242,8 +382,16 @@ void OS3_PumpEvents(_THIS)
              /* Copy fields BEFORE ReplyMsg -- message memory is Intuition's */
              class  = imsg->Class;
              code   = imsg->Code;
@@ -357,7 +364,7 @@ index 67c7014d..b9f6ba4e 100644
  
              /* CRITICAL: reply immediately so Intuition can reuse the message */
              ReplyMsg((struct Message *)imsg);
-@@ -252,6 +393,7 @@ void OS3_PumpEvents(_THIS)
+@@ -252,6 +400,7 @@ void OS3_PumpEvents(_THIS)
              switch (class) {
              case IDCMP_RAWKEY:
                  OS3_HandleRawKey(sdlwin, code);
@@ -513,10 +520,10 @@ index 9de14c41..ef48e79e 100644
  
 diff --git a/src/video/amigaos3/SDL_os3panes.c b/src/video/amigaos3/SDL_os3panes.c
 new file mode 100644
-index 00000000..40b55c86
+index 00000000..6f33c553
 --- /dev/null
 +++ b/src/video/amigaos3/SDL_os3panes.c
-@@ -0,0 +1,863 @@
+@@ -0,0 +1,895 @@
 +/*
 +  SDL2 Video Driver -- AmigaOS 3.x (CyberGraphX)
 +  Panes: see SDL_os3panes.h. Needs a screen of 15 bits or more.
@@ -990,39 +997,48 @@ index 00000000..40b55c86
 +}
 +
 +static void OS3_DrawButton(struct RastPort *rp, const UWORD *pens, int dx, int dy,
-+                           int x, int y, int w, int h)
++                           int x, int y, int w, int h, int down)
 +{
-+    int centre = !dx && !dy;
++    /* held down: filled, the light from the other side, the arrow a dot lower */
++    int filled = down || (!dx && !dy);
 +
-+    SetAPen(rp, pens[centre ? FILLPEN : BACKGROUNDPEN]);
++    SetAPen(rp, pens[filled ? FILLPEN : BACKGROUNDPEN]);
 +    RectFill(rp, x, y, x + w - 1, y + h - 1);
-+    SetAPen(rp, pens[SHINEPEN]);
++    SetAPen(rp, pens[down ? SHADOWPEN : SHINEPEN]);
 +    OS3_Line(rp, x, y, x + w - 2, y);
 +    OS3_Line(rp, x, y, x, y + h - 2);
-+    SetAPen(rp, pens[SHADOWPEN]);
++    SetAPen(rp, pens[down ? SHINEPEN : SHADOWPEN]);
 +    OS3_Line(rp, x + w - 1, y, x + w - 1, y + h - 1);
 +    OS3_Line(rp, x, y + h - 1, x + w - 1, y + h - 1);
-+    SetAPen(rp, pens[centre ? FILLTEXTPEN : TEXTPEN]);
-+    OS3_DrawGlyph(rp, dx, dy, x, y, w, h);
++    SetAPen(rp, pens[filled ? FILLTEXTPEN : TEXTPEN]);
++    OS3_DrawGlyph(rp, dx, dy, x + down, y + down, w, h);
++}
++
++static int os3_compass_down = -1; /* the button drawn as held, 0..8 */
++
++/* one of the nine buttons, row by row */
++static void OS3_DrawCell(struct Window *win, int w, int h, int cell, int down)
++{
++    struct DrawInfo *info = GetScreenDrawInfo(win->WScreen);
++    int cw = w / 3, ch = h / 3, cx = cell % 3, cy = cell / 3;
++
++    if (!info) {
++        return;
++    }
++    OS3_DrawButton(win->RPort, info->dri_Pens, cx - 1, cy - 1,
++                   win->BorderLeft + cx * cw, win->BorderTop + cy * ch, cw, ch, down);
++    FreeScreenDrawInfo(win->WScreen, info);
 +}
 +
 +/* eight direction buttons around the one for "wait" */
 +static void OS3_DrawCompass(struct Window *win, int w, int h)
 +{
-+    struct DrawInfo *info = GetScreenDrawInfo(win->WScreen);
-+    int cw = w / 3, ch = h / 3;
-+    int cx, cy;
++    int cell;
 +
-+    if (!info) {
-+        return;
++    for (cell = 0; cell < 9; cell++) {
++        OS3_DrawCell(win, w, h, cell, 0);
 +    }
-+    for (cy = 0; cy < 3; cy++) {
-+        for (cx = 0; cx < 3; cx++) {
-+            OS3_DrawButton(win->RPort, info->dri_Pens, cx - 1, cy - 1,
-+                           win->BorderLeft + cx * cw, win->BorderTop + cy * ch, cw, ch);
-+        }
-+    }
-+    FreeScreenDrawInfo(win->WScreen, info);
++    os3_compass_down = -1;
 +}
 +
 +/* where a popup goes so that its content covers the same part of a view */
@@ -1332,6 +1348,29 @@ index 00000000..40b55c86
 +    return NULL;
 +}
 +
++void OS3_PanesCompass(int cell)
++{
++    int i;
++
++    if (cell == os3_compass_down) {
++        return;
++    }
++    for (i = 0; i < os3_panes.count; i++) {
++        const Pane *pane = &os3_panes.panes[i];
++
++        if (!pane->win || pane->spec.kind != SDL_OS3_PANE_COMPASS) {
++            continue;
++        }
++        if (os3_compass_down >= 0) {
++            OS3_DrawCell(pane->win, pane->spec.w, pane->spec.h, os3_compass_down, 0);
++        }
++        if (cell >= 0) {
++            OS3_DrawCell(pane->win, pane->spec.w, pane->spec.h, cell, 1);
++        }
++    }
++    os3_compass_down = cell;
++}
++
 +void OS3_PanesCapture(int active)
 +{
 +    if (!active) {
@@ -1382,10 +1421,10 @@ index 00000000..40b55c86
 +#endif /* SDL_VIDEO_DRIVER_AMIGAOS3 */
 diff --git a/src/video/amigaos3/SDL_os3panes.h b/src/video/amigaos3/SDL_os3panes.h
 new file mode 100644
-index 00000000..1dd0d668
+index 00000000..7b703182
 --- /dev/null
 +++ b/src/video/amigaos3/SDL_os3panes.h
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,71 @@
 +/*
 +  SDL2 Video Driver -- AmigaOS 3.x
 +  Panes: one SDL window shown as several Intuition windows, each with a part
@@ -1452,6 +1491,8 @@ index 00000000..1dd0d668
 +/* kind of the pane under a point of window from, with the surface position */
 +extern int  OS3_PanesPoint(struct Window *from, int mx, int my, int *x, int *y);
 +extern void OS3_PanesCapture(int active);
++/* draws arrow button 0..8 of the compass as held down; -1: none is */
++extern void OS3_PanesCompass(int cell);
 +extern void OS3_PanesMenuPick(Uint16 number);
 +
 +#endif /* SDL_os3panes_h_ */

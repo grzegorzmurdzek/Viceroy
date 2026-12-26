@@ -19,6 +19,8 @@ struct Window* window(int slot);
 // button is held the pane it went down in gets the movement.
 int panePoint(struct Window* from, int mx, int my, int* x, int* y);
 void paneRelease();
+// Draws arrow button 0..8 of the compass as held down; -1: none is.
+void compassPress(int cell);
 void menuPick(UWORD number);
 
 } // namespace Viceroy::morphos

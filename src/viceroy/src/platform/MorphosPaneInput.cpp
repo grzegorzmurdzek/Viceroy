@@ -298,8 +298,14 @@ void paneMouse(struct Window* from, const struct IntuiMessage& msg) {
     const bool buttons = msg.Class == IDCMP_MOUSEBUTTONS;
     int x = 0, y = 0;
     const int kind = morphos::panePoint(from, msg.MouseX, msg.MouseY, &x, &y);
+    // let go of an arrow button wherever the button comes up
+    if ((buttons && msg.Code == (IECODE_LBUTTON | IECODE_UP_PREFIX)) ||
+        (!buttons && !(msg.Qualifier & IEQUALIFIER_LEFTBUTTON))) {
+        morphos::compassPress(-1);
+    }
     if (kind == SDL_OS3_PANE_COMPASS) {
         if (buttons && msg.Code == IECODE_LBUTTON) {
+            morphos::compassPress(y * 3 + x); // seen before the move is made
             pushKey(kCompassKeys[y * 3 + x], true, 0);
             pushKey(kCompassKeys[y * 3 + x], false, 0);
         }
@@ -325,6 +331,7 @@ void handle(struct Window* win, const struct IntuiMessage& msg, APTR deadkeys) {
     }
     case IDCMP_ACTIVEWINDOW:
     case IDCMP_INACTIVEWINDOW:
+        if (msg.Class == IDCMP_INACTIVEWINDOW) morphos::compassPress(-1);
         RefreshWindowFrame(win); // MorphOS leaves parts of the title bar as they were
         break;
     case IDCMP_MENUPICK: morphos::menuPick(msg.Code); break;

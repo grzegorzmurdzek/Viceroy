@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - The window cannot be resized during the opening cinematic.
+- AmigaOS and MorphOS: the arrow buttons of the window layout look pressed while held.
 - AmigaOS and MorphOS: a resized window snaps to a whole multiple of 320×200 and no longer keeps leftovers of the previous picture.
 
 ## [0.9.7] - 2026-12-24

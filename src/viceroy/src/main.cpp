@@ -250,9 +250,13 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, scaleHint);
 
     Uint32 windowFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
-    if (!cliResolutionOverride && clientConfig.isFullscreen()) {
+    const bool startFullscreen = !cliResolutionOverride && clientConfig.isFullscreen();
+#ifdef __amigaos__
+    // the AmigaOS SDL opens its screen when the window is created
+    if (startFullscreen) {
         windowFlags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
     }
+#endif
 
 #ifdef __amigaos__
     if (windowsMode == "workbench" || windowsMode == "screen") {
@@ -288,6 +292,11 @@ int main(int argc, char** argv) {
         SDL_Quit();
         return 1;
     }
+#ifndef __amigaos__
+    if (startFullscreen) {
+        SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    }
+#endif
 #ifdef __amigaos__
     if (Viceroy::amigaWindowed()) {
         Viceroy::amigaSetLogicalSize(window, windowWidth, windowHeight, windowsScale);

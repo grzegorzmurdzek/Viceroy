@@ -1,14 +1,14 @@
 #!/bin/sh
 # Builds the release archives for AmigaOS 3.x and MorphOS into ports/amiga/out/.
 # Needs Docker, git and Python 3 with Pillow. No game data is packed.
-#   RELEASE=0.9.6  version of Viceroy the port is based on
+#   RELEASE=0.9.7  version of Viceroy the port is based on
 #   SDL2_68K=dir   an already built SDL2 tree (holds build/ and inc/)
 set -e
 cd "$(dirname "$0")/../.."
 P=$PWD/ports/amiga
 OUT=$P/out
 SDL=${SDL2_68K:-$OUT/sdl2-68k}
-REL=${RELEASE:-0.9.6}
+REL=${RELEASE:-0.9.7}
 M68=amigadev/crosstools:m68k-amigaos
 MOS=sacredbanana/amiga-compiler:ppc-morphos
 mkdir -p "$OUT/m68k" "$OUT/mos" "$SDL"

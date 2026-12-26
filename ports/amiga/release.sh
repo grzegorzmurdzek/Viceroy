@@ -56,4 +56,4 @@ pack() { # <binaries> <archive name>
 }
 pack "$OUT/m68k" "Viceroy-$REL-amiga1-AmigaOS3"
 pack "$OUT/mos" "Viceroy-$REL-mos1-MorphOS"
-(cd "$OUT" && shasum -a 256 *.lha > SHA256SUMS.txt && cat SHA256SUMS.txt)
+(cd "$OUT" && shasum -a 256 *-"$REL"-*.lha > SHA256SUMS.txt && cat SHA256SUMS.txt)

@@ -2,8 +2,7 @@
 
 An unofficial port of [Viceroy](https://github.com/maximecarey/Viceroy) by Maxime Carey
 to classic Amigas (m68k) and MorphOS (PowerPC). GPL-3.0, like Viceroy itself.
-The branch is based on Viceroy 0.9.7; the release `0.9.6-amiga1` was built
-from 0.9.6.
+Based on Viceroy 0.9.7.
 
 **Status: experimental.** Both builds have been run in emulators only, never on
 real hardware. Reports from real machines are very welcome.

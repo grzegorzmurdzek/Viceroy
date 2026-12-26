@@ -267,7 +267,7 @@ int main(int argc, char **argv)
     if (!IntuitionBase || !GadToolsBase || !AslBase || !GfxBase) goto out;
     load();
 #ifdef __MORPHOS__
-    own_screen = windows = 0;
+    own_screen = 0;
     audio = 1;
 #endif
 

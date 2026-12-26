@@ -210,17 +210,91 @@ struct Screen* openOwnScreen(struct Screen* wb) {
     return screen;
 }
 
+// The picture of the Amiga original is 320x256 pixels for a screen of any size
+// now: made anew for this one, whole, in the 4:3 a PAL screen showed it in,
+// with the dithering of its 32 colours smoothed away and what is left of the
+// screen in its own background colour.
 void drawBackdrop(const Uint32* source, int sw, int sh) {
     struct Window* win = g.backdrop;
     const int w = win->Width, h = win->Height;
+    Uint32* soft = static_cast<Uint32*>(SDL_malloc(static_cast<size_t>(sw) * sh * sizeof(Uint32)));
     Uint32* line = static_cast<Uint32*>(SDL_malloc(w * sizeof(Uint32)));
-    if (!line) return;
+    if (!soft || !line) {
+        SDL_free(soft);
+        SDL_free(line);
+        return;
+    }
+
+    // 3x3 tent filter, and the middle value of each colour: most is background
+    int count[3][256] = {};
+    for (int y = 0; y < sh; ++y) {
+        for (int x = 0; x < sw; ++x) {
+            unsigned r = 0, gr = 0, bl = 0;
+            for (int dy = -1; dy <= 1; ++dy) {
+                const Uint32* row = source + SDL_clamp(y + dy, 0, sh - 1) * sw;
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const Uint32 p = row[SDL_clamp(x + dx, 0, sw - 1)];
+                    const unsigned weight = (dx ? 1 : 2) * (dy ? 1 : 2);
+                    r += ((p >> 16) & 255) * weight;
+                    gr += ((p >> 8) & 255) * weight;
+                    bl += (p & 255) * weight;
+                }
+            }
+            soft[y * sw + x] = 0xFF000000u | ((r / 16) << 16) | ((gr / 16) << 8) | (bl / 16);
+            ++count[0][r / 16];
+            ++count[1][gr / 16];
+            ++count[2][bl / 16];
+        }
+    }
+    Uint32 plain = 0xFF000000u;
+    for (int c = 0; c < 3; ++c) {
+        int value = 0;
+        for (int seen = count[c][0]; value < 255 && seen <= sw * sh / 2;) seen += count[c][++value];
+        plain |= static_cast<Uint32>(value) << (16 - 8 * c);
+    }
+
+    // where the picture stands on the screen
+    int pw = h * 4 / 3, ph = h;
+    if (pw > w) {
+        pw = w;
+        ph = w * 3 / 4;
+    }
+    const int left = (w - pw) / 2, top = (h - ph) / 2;
+    const int fade = pw / 16; // its edges run out into the background
+
+    // a mix of two colours, at most 256 parts of the second
+    const auto mix = [](Uint32 a, Uint32 b, unsigned part) {
+        const Uint32 rb = ((a & 0xFF00FFu) * (256 - part) + (b & 0xFF00FFu) * part) >> 8;
+        const Uint32 green = ((a & 0x00FF00u) * (256 - part) + (b & 0x00FF00u) * part) >> 8;
+        return 0xFF000000u | (rb & 0xFF00FFu) | (green & 0x00FF00u);
+    };
     for (int y = 0; y < h; ++y) {
-        const Uint32* row = source + (y * sh / h) * sw;
-        for (int x = 0; x < w; ++x) line[x] = row[x * sw / w];
+        const int py = y - top;
+        for (int x = 0; x < w; ++x) {
+            const int px = x - left;
+            if (px < 0 || px >= pw || py < 0 || py >= ph) {
+                line[x] = plain;
+                continue;
+            }
+            // bilinear, in 1/256 of a source pixel
+            const int u = SDL_max(0, ((2 * px + 1) * sw * 128) / pw - 128);
+            const int v = SDL_max(0, ((2 * py + 1) * sh * 128) / ph - 128);
+            const int x0 = SDL_min(u >> 8, sw - 1), x1 = SDL_min(x0 + 1, sw - 1);
+            const int y0 = SDL_min(v >> 8, sh - 1), y1 = SDL_min(y0 + 1, sh - 1);
+            const Uint32 upper = mix(soft[y0 * sw + x0], soft[y0 * sw + x1], u & 255);
+            const Uint32 lower = mix(soft[y1 * sw + x0], soft[y1 * sw + x1], u & 255);
+            Uint32 pixel = mix(upper, lower, v & 255);
+            // only the sides that have plain screen next to them fade
+            int edge = fade;
+            if (left > 0) edge = SDL_min(edge, SDL_min(px, pw - 1 - px));
+            if (top > 0) edge = SDL_min(edge, SDL_min(py, ph - 1 - py));
+            if (edge < fade) pixel = mix(plain, pixel, static_cast<unsigned>(edge * 256 / fade));
+            line[x] = pixel;
+        }
         WritePixelArray(line, 0, 0, static_cast<UWORD>(w * 4), win->RPort, 0, static_cast<UWORD>(y),
                         static_cast<UWORD>(w), 1, RECTFMT_ARGB);
     }
+    SDL_free(soft);
     SDL_free(line);
 }
 

@@ -332,10 +332,11 @@ int amigaPanelLines() {
     return g_windowed ? 50 + g_infoH / g_n : 0;
 }
 
-void amigaWindowBorders(int& side, int& title) {
-    const Space s = space();
-    side = s.bx;
-    title = s.bt;
+bool amigaDialogCentre(int& x, int& y) {
+    if (!g_windowed) return false;
+    x = g_mapW / 2;
+    y = 8 * g_n + g_mapH / 2; // below the menu bar of the picture
+    return true;
 }
 
 int amigaMenuPick(const SDL_Event& event) {

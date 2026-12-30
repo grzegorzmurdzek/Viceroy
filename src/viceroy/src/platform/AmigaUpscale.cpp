@@ -272,6 +272,10 @@ void amigaSetSmoothFonts(bool enabled) {
     g_smoothWanted = enabled;
 }
 
+bool amigaSmoothText() {
+    return g_smoothWanted && g_scale >= 2;
+}
+
 SDL_Texture* createTextTexture(SDL_Renderer* renderer, const Colonize::Font& font,
                                const std::string& text, const Colonize::TextRenderOptions& options,
                                const Colonize::RenderedText& rendered) {

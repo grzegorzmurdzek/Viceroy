@@ -3864,8 +3864,15 @@ void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog
 
     // Top: 22px (header + title), Unit row: 18px, Modifiers: maxMods * 16px, Bottom: 10px
     const int dialogHeight = 22 + 18 + (maxMods * 16) + 10;
-    const int dialogX = (virtualScreenW - dialogWidth) / 2;
-    const int dialogY = (virtualScreenH - dialogHeight) / 2;
+    int dialogX = (virtualScreenW - dialogWidth) / 2;
+    int dialogY = (virtualScreenH - dialogHeight) / 2;
+#ifdef __amigaos__
+    int centreX = 0, centreY = 0;
+    if (amigaDialogCentre(centreX, centreY)) { // the middle of the map window
+        dialogX = static_cast<int>(std::lround(centreX / std::max(sX, 0.001f))) - dialogWidth / 2;
+        dialogY = static_cast<int>(std::lround(centreY / std::max(sY, 0.001f))) - dialogHeight / 2;
+    }
+#endif
 
     const int screenX = static_cast<int>(std::lround(dialogX * sX));
     const int screenY = static_cast<int>(std::lround(dialogY * sY));
@@ -3897,7 +3904,7 @@ void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog
             title = entry->name;
         }
     }
-    drawTextVirtual(renderer, title, virtualScreenW / 2, dialogY + 8, greenColor, FontType::Normal, TextAlign::Center);
+    drawTextVirtual(renderer, title, dialogX + dialogWidth / 2, dialogY + 8, greenColor, FontType::Normal, TextAlign::Center);
 
     // 4. Left Column: Attacker
     const int leftIconX = dialogX + 6;

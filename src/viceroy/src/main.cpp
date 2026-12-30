@@ -45,8 +45,14 @@ unsigned long __stack = 1000000;
 extern "C" char* __stdiowin;
 char* __stdiowin = const_cast<char*>("NIL:");
 #endif
+#if defined(__amigaos__) && !defined(__MORPHOS__)
+namespace Viceroy { void amigaFixCtype(); } // AmigaCtype.cpp
+#endif
 
 int main(int argc, char** argv) {
+#if defined(__amigaos__) && !defined(__MORPHOS__)
+    Viceroy::amigaFixCtype();
+#endif
 #ifdef __amigaos__
     // abort() would leave the SDL audio task running in unloaded code (guru)
     std::set_terminate([] {
@@ -633,8 +639,7 @@ int main(int argc, char** argv) {
 #endif
 #ifdef __amigaos__
             bool recentreMap = false;
-            // over the map in windows the portraits have windows of their own
-            dialogRenderer.setPortraitBoxed(Viceroy::amigaWindowed() &&
+            dialogRenderer.setInMapWindows(Viceroy::amigaWindowed() &&
                 dynamic_cast<Viceroy::GameScreen*>(screenManager.getCurrentScreen()) != nullptr);
             if (Viceroy::amigaWindowsResized(window, screenManager.getCurrentScreen(), recentreMap)) {
                 screenManager.refreshDisplayMetrics();

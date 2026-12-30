@@ -452,26 +452,23 @@ DialogRenderer::calculateDialogLayout(const Dialog &dialog,
   }
 
 #ifdef __amigaos__
-  // The title bar or border of the dialog's window would cut off the foot of
-  // the portrait: in windows the two stand clear of each other.
-  if (_portraitBoxed && layout.hasPortrait) {
-    int side = 0, title = 0;
-    amigaWindowBorders(side, title);
-    const int pw = layout.portraitWidth, ph = layout.portraitHeight;
-    if (layout.dialogY - layout.portraitY >= ph / 2) { // the portrait is above
-      layout.portraitY = layout.dialogY - title - ph;
-      if (layout.portraitY < 0) {
-        layout.dialogY = std::max(layout.dialogY, std::min(layout.dialogY - layout.portraitY,
-                                                           _screenHeight - layout.dialogHeight));
-        layout.portraitY = 0;
-      }
-    } else if (layout.portraitX < layout.dialogX) { // beside it, at the left
-      layout.portraitX = layout.dialogX - side - pw;
-      if (layout.portraitX < 0) {
-        layout.dialogX = std::max(layout.dialogX, std::min(layout.dialogX - layout.portraitX,
-                                                           _screenWidth - layout.dialogWidth));
-        layout.portraitX = 0;
-      }
+  // Laid out in the middle of the map window, not moved there as a window: the
+  // map window keeps the picture that was under the dialog.
+  int centreX = 0, centreY = 0;
+  if (_inMapWindows && amigaDialogCentre(centreX, centreY)) {
+    SDL_Rect all{layout.dialogX, layout.dialogY, layout.dialogWidth, layout.dialogHeight};
+    if (layout.hasPortrait) {
+      const SDL_Rect portrait{layout.portraitX, layout.portraitY,
+                              layout.portraitWidth, layout.portraitHeight};
+      SDL_UnionRect(&all, &portrait, &all);
+    }
+    const int dx = std::max(0, std::min(centreX - all.w / 2, _screenWidth - all.w)) - all.x;
+    const int dy = std::max(0, std::min(centreY - all.h / 2, _screenHeight - all.h)) - all.y;
+    layout.dialogX += dx;
+    layout.dialogY += dy;
+    if (layout.hasPortrait) {
+      layout.portraitX += dx;
+      layout.portraitY += dy;
     }
   }
 #endif
@@ -632,24 +629,6 @@ SDL_Rect DialogRenderer::dialogBounds(const Dialog &dialog) const {
   return bounds;
 }
 
-#ifdef __amigaos__
-bool DialogRenderer::dialogParts(const Dialog &dialog, SDL_Rect &portrait,
-                                 SDL_Rect &box) const {
-  if (!_fontManager || !_fontManager->isReady()) {
-    return false;
-  }
-  const DialogLayout layout = calculateDialogLayout(dialog, getDialogFont(dialog));
-  if (!layout.hasPortrait) {
-    return false;
-  }
-  portrait = SDL_Rect{layout.portraitX, layout.portraitY,
-                      layout.portraitWidth, layout.portraitHeight};
-  box = SDL_Rect{layout.dialogX, layout.dialogY, layout.dialogWidth,
-                 layout.dialogHeight};
-  return true;
-}
-#endif
-
 void DialogRenderer::renderDialog(const Dialog &dialog, bool showFrame) {
   assert(_renderer != nullptr &&
          "DialogRenderer::renderDialog called with null renderer");
@@ -663,20 +642,16 @@ void DialogRenderer::renderDialog(const Dialog &dialog, bool showFrame) {
   DialogLayout layout = calculateDialogLayout(dialog, font);
 
 #ifdef __amigaos__
-  // In a window of its own the portrait cannot let the map show around it: it
-  // gets the red box the Amiga original has, under the dialog.
-  if (_portraitBoxed && layout.hasPortrait) {
-    const SDL_Rect box{layout.portraitX, layout.portraitY,
-                       layout.portraitWidth, layout.portraitHeight};
-    const int line = std::max(1, scaleX(1));
-    const SDL_Rect shadow{box.x + line, box.y + line, box.w - line, box.h - line};
-    const SDL_Rect inside{box.x + line, box.y + line, box.w - 2 * line, box.h - 2 * line};
-    SDL_SetRenderDrawColor(_renderer, 224, 224, 224, 255);
-    SDL_RenderFillRect(_renderer, &box);
-    SDL_SetRenderDrawColor(_renderer, 0, 0, 0, 255);
-    SDL_RenderFillRect(_renderer, &shadow);
-    SDL_SetRenderDrawColor(_renderer, 153, 0, 0, 255);
-    SDL_RenderFillRect(_renderer, &inside);
+  // In windows the portrait and its dialog share one, which must not let the
+  // map show around the figure: wood all over.
+  if (_inMapWindows && layout.hasPortrait) {
+    const SDL_Rect portrait{layout.portraitX, layout.portraitY,
+                            layout.portraitWidth, layout.portraitHeight};
+    const SDL_Rect dialogRect{layout.dialogX, layout.dialogY,
+                              layout.dialogWidth, layout.dialogHeight};
+    SDL_Rect all;
+    SDL_UnionRect(&portrait, &dialogRect, &all);
+    renderDialogBox(all.x, all.y, all.w, all.h);
   }
 #endif
 

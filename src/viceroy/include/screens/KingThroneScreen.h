@@ -42,6 +42,10 @@ public:
     ScreenResult handleEvent(const SDL_Event& event) override;
     ScreenResult update(float deltaTime) override;
     void render(SDL_Renderer* renderer) override;
+    // every frame while fading, then still like any other screen
+    uint64_t animationStamp() override {
+        return _fadePhase == FadePhase::Visible ? Screen::animationStamp() : 0;
+    }
 
     // Asset resolution helpers (exposed for unit testing)
     static std::string getBackgroundPikFilename(KingThroneScene scene);

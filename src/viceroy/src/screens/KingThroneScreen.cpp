@@ -1,6 +1,7 @@
 #include "screens/KingThroneScreen.h"
 #include "AssetManager.h"
 #include "PaletteConstants.h"
+#include "TextBlit.h"
 #include "colonize/Font.h"
 #include "colonize/GameData.h"
 #include "colonize/TextParser.h"
@@ -63,6 +64,15 @@ std::vector<std::string> wrapParagraph(const std::string& text,
         result.push_back(current);
     }
     return result;
+}
+
+// The scroll's calligraphy is hard to read once enlarged: with smooth letters
+// on, it is written with those.
+FontType scrollFont() {
+#ifdef __amigaos__
+    if (amigaSmoothText()) return FontType::Tiny;
+#endif
+    return FontType::King;
 }
 
 } // namespace
@@ -168,7 +178,7 @@ void KingThroneScreen::prepareScrollText() {
     if (entry->ui.width.has_value()) _textWidth = *entry->ui.width;
 
     const std::string country = resolveMotherCountry();
-    const Colonize::Font* font = _fontManager ? _fontManager->getFont(FontType::King) : nullptr;
+    const Colonize::Font* font = _fontManager ? _fontManager->getFont(scrollFont()) : nullptr;
 
     std::string paragraphBuf;
     auto flushParagraph = [&]() {
@@ -397,6 +407,7 @@ void KingThroneScreen::render(SDL_Renderer* renderer) {
         }
 
         const Colonize::Font* font = _fontManager->getFont(FontType::King);
+        const FontType type = scrollFont();
         const int lineHeight = font ? std::max(7, font->getMaxHeight() + 1) : 8;
         int curY = _textY;
 
@@ -411,7 +422,7 @@ void KingThroneScreen::render(SDL_Renderer* renderer) {
                                   originX + static_cast<int>(std::lround(drawX * scale)),
                                   originY + static_cast<int>(std::lround(curY * scale)),
                                   inkColor,
-                                  FontType::King,
+                                  type,
                                   align,
                                   scale,
                                   scale,

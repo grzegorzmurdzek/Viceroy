@@ -13,10 +13,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - The window cannot be resized during the opening cinematic.
+- AmigaOS: words were split at some letters where text is read word by word (the throne room scroll, terrain descriptions), because of the toolchain's character table.
+- AmigaOS and MorphOS: with smooth letters on, the throne room scroll is written with them instead of the hard to read calligraphy.
 - AmigaOS and MorphOS: the arrow buttons of the window layout look pressed while held.
 - MorphOS: the settings program keeps the saved window layout instead of going back to one window.
 - MorphOS: the backdrop of an own screen keeps the proportions of the original picture and is smoothed, instead of being stretched to the screen.
-- AmigaOS and MorphOS: in the window layout an advisor portrait stands in a red box of its own, as in the Amiga original, instead of showing the map around it.
+- AmigaOS and MorphOS: in the window layout an advisor portrait shares a wooden window with its dialog, instead of showing the map around it.
+- AmigaOS and MorphOS: dialog windows open in the middle of the map window.
 - AmigaOS and MorphOS: a resized window snaps to a whole multiple of 320×200 and no longer keeps leftovers of the previous picture.
 
 ## [0.9.8] - 2026-12-26

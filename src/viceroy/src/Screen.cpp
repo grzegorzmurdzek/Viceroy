@@ -772,14 +772,7 @@ void Screen::renderModalDialog(SDL_Renderer* /*renderer*/, const Dialog* dialog,
     if (dialog && _dialogRenderer) {
         _dialogRenderer->renderDialog(*dialog, showFrame);
 #ifdef __amigaos__
-        // over the map a dialog has windows of its own, the portrait one too
-        SDL_Rect portrait, box;
-        if (_dialogRenderer->portraitBoxed() && _dialogRenderer->dialogParts(*dialog, portrait, box)) {
-            amigaPopup(_renderer, portrait, false);
-            amigaPopup(_renderer, box, true); // on top of the portrait
-        } else {
-            amigaPopup(_renderer, _dialogRenderer->dialogBounds(*dialog), true);
-        }
+        amigaPopup(_renderer, _dialogRenderer->dialogBounds(*dialog), true);
 #endif
     }
 }

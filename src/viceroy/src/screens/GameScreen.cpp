@@ -1042,7 +1042,8 @@ uint64_t GameScreen::animationStamp() {
   // update() stops early behind a dialog or an open menu: nothing moves then
   if (!_activeDialog && !_menu.isOpen() &&
       (_combatAnim.active || _aiPlayback.active || isUnitMoveAnimating() ||
-       _processingAutoMoves || gameState().hasPendingNewWorldDiscovery())) {
+       _processingAutoMoves || _mercDeliveryAnim.active ||
+       gameState().hasPendingNewWorldDiscovery())) {
     return 0;
   }
   uint64_t stamp = 1469598103934665603ull;

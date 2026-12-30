@@ -14,6 +14,7 @@ SDL_Texture* createTextTexture(SDL_Renderer* renderer, const Colonize::Font& fon
                                const std::string& text, const Colonize::TextRenderOptions& options,
                                const Colonize::RenderedText& rendered);
 void copyText(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Rect* src, const SDL_Rect* dst);
+bool amigaSmoothText(); // letters are being smoothed at the window's resolution
 #else
 inline SDL_Texture* createTextTexture(SDL_Renderer* renderer, const Colonize::Font&,
                                       const std::string&, const Colonize::TextRenderOptions&,

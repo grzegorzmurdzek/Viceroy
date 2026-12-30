@@ -27,8 +27,9 @@ bool amigaWindowsResized(SDL_Window* window, Screen* screen, bool& recentre);
 // and the lines of the side panel down to the bottom of the information window.
 int amigaMapViewHeight();
 int amigaPanelLines();
-// Pixels the side border and the title bar of a window take.
-void amigaWindowBorders(int& side, int& title);
+// Where in the picture the middle of the map window is, for dialogs to be laid
+// out there; false when not in windows.
+bool amigaDialogCentre(int& x, int& y);
 // The item picked in the system menu as section * 256 + item, else -1.
 int amigaMenuPick(const SDL_Event& event);
 // Dialogs report where they were drawn, in the coordinates of the renderer.

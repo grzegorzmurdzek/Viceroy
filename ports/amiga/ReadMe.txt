@@ -24,7 +24,9 @@ Install
 From a Shell: stack 1000000 first.
 
 Optional: the music modules and Background.pik of the Amiga version of
-Colonization; choose their drawers in ViceroyConfig.
+Colonization; choose their drawers in ViceroyConfig. Keep the module
+names: Col7 is "Love Forever" and Col30 the Dutch anthem. With Col30 the
+game also builds the English, French and Spanish anthems.
 
 Known problem on MorphOS under QEMU 10.0 (UTM): the "own screen" layout
 draws broken title bars. Use the windows on Ambient there.

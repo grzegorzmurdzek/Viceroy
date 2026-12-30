@@ -316,7 +316,10 @@ void paneMouse(struct Window* from, const struct IntuiMessage& msg) {
         mouseButton(msg); // never leave one stuck
     }
     const UWORD held = IEQUALIFIER_LEFTBUTTON | IEQUALIFIER_RBUTTON | IEQUALIFIER_MIDBUTTON;
-    if (!(msg.Qualifier & held)) morphos::paneRelease();
+    if (!(msg.Qualifier & held)) {
+        morphos::rightButton(kind == SDL_OS3_PANE_SIZED);
+        morphos::paneRelease();
+    }
 }
 
 void handle(struct Window* win, const struct IntuiMessage& msg, APTR deadkeys) {

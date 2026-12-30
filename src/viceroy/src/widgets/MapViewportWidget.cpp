@@ -266,6 +266,17 @@ void MapViewportWidget::nudgeScroll(int nativePixelsX, int nativePixelsY) {
     syncViewportState();
 }
 
+void MapViewportWidget::panBy(int screenDx, int screenDy) {
+    syncCameraViewportMetrics();
+    const float tileSize = _camera.getNativeTileSizeFloat(getEffectiveZoom());
+    _camera.setScrollTileX(_camera.getScrollTileX() -
+                           static_cast<float>(screenDx) / (tileSize * std::max(_camera.getMapScaleX(), 0.001f)));
+    _camera.setScrollTileY(_camera.getScrollTileY() -
+                           static_cast<float>(screenDy) / (tileSize * std::max(_camera.getMapScaleY(), 0.001f)));
+    clampScroll();
+    syncViewportState();
+}
+
 void MapViewportWidget::updateZoom(float deltaTime) {
     if (!_gameState) {
         return;

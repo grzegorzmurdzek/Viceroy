@@ -192,9 +192,51 @@ void GameScreen::onExit() {
   std::cout << "Exiting game screen" << std::endl;
 }
 
+bool GameScreen::handleMapPan(const SDL_Event &event) {
+  if (!_panArmed) {
+    return false;
+  }
+  if (_activeDialog ||
+      (event.type == SDL_WINDOWEVENT &&
+       (event.window.event == SDL_WINDOWEVENT_LEAVE ||
+        event.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) ||
+      (event.type == SDL_MOUSEMOTION &&
+       !(event.motion.state & SDL_BUTTON_RMASK))) {
+    _panArmed = false;
+    return false;
+  }
+  if (event.type == SDL_MOUSEMOTION) {
+    const int dx = event.motion.x - _panFrom.x;
+    const int dy = event.motion.y - _panFrom.y;
+    if (!_panActive && dx * dx + dy * dy >= 16) {
+      _panActive = true;
+      _mapViewport.handleMouseLeave(); // no edge scrolling meanwhile
+    }
+    if (_panActive) {
+      _mapViewport.panBy(dx, dy);
+      _panFrom = {event.motion.x, event.motion.y};
+    }
+    return true;
+  }
+  if (event.type == SDL_MOUSEBUTTONUP &&
+      event.button.button == SDL_BUTTON_RIGHT) {
+    _panArmed = false;
+    if (!_panActive) {
+      _mapViewport.handleRightClick(event.button.x, event.button.y);
+      syncEndOfTurnState();
+    }
+    return true;
+  }
+  return false;
+}
+
 ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
   if (_shouldExitApp) {
     return ScreenResult::Exit;
+  }
+
+  if (handleMapPan(event)) {
+    return ScreenResult::Continue;
   }
 
   if (event.type == SDL_WINDOWEVENT &&
@@ -620,8 +662,12 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
       }
       _dragActive = false;
       _dragArmed = false;
-      _mapViewport.handleRightClick(event.button.x, event.button.y);
-      syncEndOfTurnState();
+      int tileX = 0;
+      int tileY = 0;
+      _panArmed = _mapViewport.screenPointToMapTile(
+          event.button.x, event.button.y, tileX, tileY);
+      _panActive = false;
+      _panFrom = {event.button.x, event.button.y};
       return ScreenResult::Continue;
     }
   }

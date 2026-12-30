@@ -394,6 +394,13 @@ private:
     int _dragMouseDownTileX = -1;
     int _dragMouseDownTileY = -1;
 
+    // The right button drags the map; let go where it went down, it is a click.
+    bool _panArmed = false;
+    bool _panActive = false;
+    SDL_Point _panFrom{};
+    // True when the event belongs to such a drag or ends it.
+    bool handleMapPan(const SDL_Event& event);
+
     struct AIPlaybackState {
         enum class AIFactionKind {
             NativeTribe,

@@ -51,6 +51,7 @@ public:
     void handleMouseClick(int screenX, int screenY);
     void handleRightClick(int screenX, int screenY);
     void nudgeScroll(int nativePixelsX, int nativePixelsY);
+    void panBy(int screenDx, int screenDy); // the map follows the pointer
     void updateAutoScroll(float deltaTime);
     void updateZoom(float deltaTime);
 

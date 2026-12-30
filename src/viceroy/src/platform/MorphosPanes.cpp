@@ -58,6 +58,7 @@ struct State {
     int count;
     int minW, minH; // of the sized pane
     Pane* captured;
+    bool rightTrapped; // the right button goes to the game
     char title[64];
     Place moved[kMaxPanes]; // where the user has put windows that are closed now
     int movedCount;
@@ -89,7 +90,7 @@ void attachMenus(struct Window* win) {
     if (!win || !g_menus.strip) return;
     SetMenuStrip(win, g_menus.strip);
     Forbid();
-    win->Flags &= ~WFLG_RMBTRAP;
+    if (!g.rightTrapped) win->Flags &= ~WFLG_RMBTRAP;
     Permit();
 }
 
@@ -598,6 +599,21 @@ void compassPress(int cell) {
 
 void paneRelease() {
     g.captured = nullptr;
+}
+
+// Over the map the right button belongs to the game, which drags the map with
+// it; elsewhere it opens the menus. All windows change at once: MorphOS asks the
+// window under the pointer, not the active one.
+void rightButton(bool program) {
+    g.rightTrapped = program;
+    for (int i = 0; i < windowSlots(); ++i) {
+        struct Window* win = window(i);
+        if (!win || !win->MenuStrip) continue;
+        Forbid();
+        if (program) win->Flags |= WFLG_RMBTRAP;
+        else win->Flags &= ~WFLG_RMBTRAP;
+        Permit();
+    }
 }
 
 void menuPick(UWORD number) {

@@ -156,7 +156,7 @@ index ee67c444..305d345d 100644
  
  #define atan            SDL_uclibc_atan
 diff --git a/src/video/amigaos3/SDL_os3events.c b/src/video/amigaos3/SDL_os3events.c
-index 67c7014d..a77ded49 100644
+index 67c7014d..e9aaacc3 100644
 --- a/src/video/amigaos3/SDL_os3events.c
 +++ b/src/video/amigaos3/SDL_os3events.c
 @@ -19,6 +19,7 @@
@@ -247,7 +247,7 @@ index 67c7014d..a77ded49 100644
  /* Translate IDCMP_MOUSEBUTTONS code to SDL mouse button event. */
  static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
  {
-@@ -219,6 +279,80 @@ static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
+@@ -219,6 +279,81 @@ static void OS3_HandleMouseButton(SDL_Window *sdlwin, UWORD code)
      SDL_SendMouseButton(sdlwin, 0, state, button);
  }
  
@@ -289,6 +289,7 @@ index 67c7014d..a77ded49 100644
 +        OS3_HandleMouseButton(sdlwin, msg->Code); /* never leave one stuck */
 +    }
 +    if (!(msg->Qualifier & OS3_BUTTONS)) {
++        OS3_PanesRightButton(kind == SDL_OS3_PANE_SIZED);
 +        OS3_PanesCapture(0);
 +    }
 +}
@@ -328,7 +329,7 @@ index 67c7014d..a77ded49 100644
  void OS3_PumpEvents(_THIS)
  {
      SDL_Window      *sdlwin;
-@@ -226,12 +360,18 @@ void OS3_PumpEvents(_THIS)
+@@ -226,12 +361,18 @@ void OS3_PumpEvents(_THIS)
      struct IntuiMessage *imsg;
      ULONG  class;
      UWORD  code;
@@ -347,7 +348,7 @@ index 67c7014d..a77ded49 100644
          if (!data || !data->window) {
              continue;
          }
-@@ -242,8 +382,16 @@ void OS3_PumpEvents(_THIS)
+@@ -242,8 +383,16 @@ void OS3_PumpEvents(_THIS)
              /* Copy fields BEFORE ReplyMsg -- message memory is Intuition's */
              class  = imsg->Class;
              code   = imsg->Code;
@@ -364,7 +365,7 @@ index 67c7014d..a77ded49 100644
  
              /* CRITICAL: reply immediately so Intuition can reuse the message */
              ReplyMsg((struct Message *)imsg);
-@@ -252,6 +400,7 @@ void OS3_PumpEvents(_THIS)
+@@ -252,6 +401,7 @@ void OS3_PumpEvents(_THIS)
              switch (class) {
              case IDCMP_RAWKEY:
                  OS3_HandleRawKey(sdlwin, code);
@@ -520,10 +521,10 @@ index 9de14c41..ef48e79e 100644
  
 diff --git a/src/video/amigaos3/SDL_os3panes.c b/src/video/amigaos3/SDL_os3panes.c
 new file mode 100644
-index 00000000..ae462ab9
+index 00000000..66784d8d
 --- /dev/null
 +++ b/src/video/amigaos3/SDL_os3panes.c
-@@ -0,0 +1,904 @@
+@@ -0,0 +1,931 @@
 +/*
 +  SDL2 Video Driver -- AmigaOS 3.x (CyberGraphX)
 +  Panes: see SDL_os3panes.h. Needs a screen of 15 bits or more.
@@ -567,6 +568,7 @@ index 00000000..ae462ab9
 +    int count;
 +    int min_w, min_h; /* of the sized pane */
 +    Pane *captured;
++    int right_trapped; /* the right button goes to the program */
 +    char title[64];
 +    struct { int id, left, top; } moved[MAX_PANES];
 +    int moved_count;
@@ -743,7 +745,9 @@ index 00000000..ae462ab9
 +    if (os3_menus.strip) {
 +        SetMenuStrip(win, os3_menus.strip);
 +        Forbid();
-+        win->Flags &= ~WFLG_RMBTRAP;
++        if (!os3_panes.right_trapped) {
++            win->Flags &= ~WFLG_RMBTRAP;
++        }
 +        Permit();
 +    }
 +}
@@ -756,6 +760,30 @@ index 00000000..ae462ab9
 +    if (win) {
 +        Forbid();
 +        win->Flags |= WFLG_RMBTRAP;
++        Permit();
++    }
++}
++
++/* Over the map the right button belongs to the program, which drags the map
++ * with it; elsewhere it opens the menus. All windows change at once: not every
++ * system asks the active one. */
++void OS3_PanesRightButton(int program)
++{
++    int i;
++
++    os3_panes.right_trapped = program;
++    for (i = 0; i <= os3_panes.count; i++) {
++        struct Window *win = OS3_PanesWindow(i);
++
++        if (!win || !win->MenuStrip) {
++            continue;
++        }
++        Forbid();
++        if (program) {
++            win->Flags |= WFLG_RMBTRAP;
++        } else {
++            win->Flags &= ~WFLG_RMBTRAP;
++        }
 +        Permit();
 +    }
 +}
@@ -1430,10 +1458,10 @@ index 00000000..ae462ab9
 +#endif /* SDL_VIDEO_DRIVER_AMIGAOS3 */
 diff --git a/src/video/amigaos3/SDL_os3panes.h b/src/video/amigaos3/SDL_os3panes.h
 new file mode 100644
-index 00000000..1ce7e794
+index 00000000..7ad0cf1e
 --- /dev/null
 +++ b/src/video/amigaos3/SDL_os3panes.h
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,74 @@
 +/*
 +  SDL2 Video Driver -- AmigaOS 3.x
 +  Panes: one SDL window shown as several Intuition windows, each with a part
@@ -1501,6 +1529,8 @@ index 00000000..1ce7e794
 +/* kind of the pane under a point of window from, with the surface position */
 +extern int  OS3_PanesPoint(struct Window *from, int mx, int my, int *x, int *y);
 +extern void OS3_PanesCapture(int active);
++/* whether the right button is for the program or for the menus */
++extern void OS3_PanesRightButton(int program);
 +/* draws arrow button 0..8 of the compass as held down; -1: none is */
 +extern void OS3_PanesCompass(int cell);
 +extern void OS3_PanesMenuPick(Uint16 number);

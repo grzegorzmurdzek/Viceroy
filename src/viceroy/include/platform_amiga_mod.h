@@ -11,6 +11,7 @@ namespace Viceroy {
 class ModPlayer {
 public:
     bool load(const std::string& path);
+    bool loadData(std::vector<uint8_t> data);
     void start(int outputRate);
     /** Mixes mono signed 8-bit samples; silence once a non-looping song ended. */
     void render(int8_t* out, size_t frames, bool loop, int volume /* 0..128 */);

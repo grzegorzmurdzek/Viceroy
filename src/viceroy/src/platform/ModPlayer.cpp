@@ -21,11 +21,14 @@ int semitone(int period, int n) { return static_cast<int>(period / std::pow(2.0,
 } // namespace
 
 bool ModPlayer::load(const std::string& path) {
-    _data.clear();
-    _finished = true;
     std::ifstream in(path, std::ios::binary);
-    if (!in) return false;
-    _data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    if (!in) return loadData({});
+    return loadData({std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()});
+}
+
+bool ModPlayer::loadData(std::vector<uint8_t> data) {
+    _data = std::move(data);
+    _finished = true;
     if (_data.size() < 1084 || std::memcmp(&_data[1080], "M.K.", 4) != 0) {
         _data.clear();
         return false;

@@ -59,6 +59,8 @@ add_library(viceroy_lib STATIC
     src/managers/AssetManager.cpp
     src/managers/MusicScheduler.cpp
     src/managers/SoundManager.cpp
+    src/platform/ModPlayer.cpp
+    src/platform/AnthemModule.cpp
     src/rendering/LabelManager.cpp
     src/rendering/RenderUtils.cpp
     src/rendering/EntityRenderer.cpp

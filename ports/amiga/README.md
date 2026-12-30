@@ -15,6 +15,9 @@ drawer next to the game, or point the settings program at it.
 
 Optional, from the Amiga version of Colonization: the music modules
 (`Cornwall.MOD` and the others) and `Background.pik` with `AGA.pal`.
+The Dutch anthem is `Col30.mod` and "Love Forever" is `Col7.mod`; keep those names.
+The Amiga game has no English, French or Spanish anthem: with `Col30.mod` in the
+folder, the game builds them from the PC notes and the instrument of that module.
 
 ## Requirements
 

@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Experimental ports to AmigaOS 3.x (m68k) and MorphOS (PowerPC): big-endian support, a native settings program in six languages, Amiga soundtrack modules, a larger map area with zoom, smooth fonts and an Amiga-style window layout. Build and packaging scripts are in `ports/amiga`.
 - MorphOS: the Amiga layout with several system windows (map, small map, info, arrows and popups), system menus, and windows on Ambient or on an own screen.
 - AmigaOS and MorphOS: the information window of the window layout can be made taller or lower, to list more or fewer units.
+- AmigaOS and MorphOS: with the Amiga soundtrack, "Love Forever" now plays, from the Amiga module `Col7` (it was silently skipped before).
+- AmigaOS and MorphOS: with the Amiga soundtrack, the English, French and Spanish anthems now play too. The Amiga game has no module for them, so the game builds one from the PC notes and the instrument of the Dutch anthem (`Col30`).
+- `src/viceroy/CMakeLists.txt` lists the module player and the anthem builder, which the sound manager uses.
 - The map can be dragged with the right mouse button held; a click without dragging still centres on the tile. In the window layout the system menus open with the right button anywhere but over the map, the screen title bar included.
 
 ### Fixed

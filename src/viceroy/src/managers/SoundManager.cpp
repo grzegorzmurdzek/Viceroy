@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include "SoundManager.h"
+#include "platform_amiga_anthem.h"
 #include "game/ClientConfig.h"
 #include "game/GameState.h"
 #include <fstream>
@@ -41,7 +42,8 @@ const char* amigaModName(Colonize::MusicId id) {
         case Id::Natives: return "Natives";
         case Id::Tenochtitlan: return "Tenochtitlan";
         case Id::PizarroAtCuzco: return "PizarroAtCuzco";
-        case Id::DutchAnthem: return "Col30"; // same melody as the PC track
+        case Id::LoveForever: return "Col7";  // the unnamed ones: same melody
+        case Id::DutchAnthem: return "Col30"; // as the PC track
         default: return nullptr;
     }
 }
@@ -51,8 +53,32 @@ bool amigaMusic() {
     return source && std::string(source) == "amiga";
 }
 
+/** PC ticks of a sixteenth note in the anthems built from Col30, 0 for every other tune. */
+uint32_t builtAnthemSixteenth(Colonize::MusicId id) {
+    using Id = Colonize::MusicId;
+    switch (id) {
+        case Id::EnglishNationalAnthem:
+        case Id::SpanishAnthem: return 8;
+        case Id::FrenchAnthem: return 7; // written a little faster
+        default: return 0;
+    }
+}
+
+/** The module `name` in the user's folder, empty when it is not there. */
+std::string amigaModFile(const char* name) {
+    const char* dir = std::getenv("VICEROY_MODS");
+    if (!dir || !*dir) return {};
+    std::string base = dir;
+    if (base.back() != '/' && base.back() != ':') base += '/';
+    base += name;
+    for (const char* extension : {".MOD", ".mod"}) {
+        if (std::ifstream(base + extension)) return base + extension;
+    }
+    return {};
+}
+
 bool hasAmigaModule(Colonize::MusicId id) {
-    return amigaModName(id) != nullptr;
+    return amigaModName(id) || (builtAnthemSixteenth(id) && !amigaModFile("Col30").empty());
 }
 
 #ifdef __amigaos__
@@ -121,15 +147,22 @@ void SoundManager::modHook(void* self, Uint8* stream, int len) {
 
 bool SoundManager::startMod(Colonize::MusicId id, bool loop, bool startPaused) {
     const char* source = std::getenv("VICEROY_MUSIC");
-    const char* dir = std::getenv("VICEROY_MODS");
+    if (!_initialized || !source || std::string(source) != "amiga") return false;
     const char* name = amigaModName(id);
-    if (!_initialized || !source || std::string(source) != "amiga" || !dir || !*dir || !name) {
-        return false;
-    }
-    std::string base = dir;
-    if (base.back() != '/' && base.back() != ':') base += '/';
-    base += name;
-    if (!_modPlayer.load(base + ".MOD") && !_modPlayer.load(base + ".mod")) {
+    if (name) {
+        const std::string file = amigaModFile(name);
+        if (file.empty() || !_modPlayer.load(file)) return false;
+    } else if (const uint32_t sixteenth = builtAnthemSixteenth(id)) {
+        std::ifstream in(amigaModFile("Col30"), std::ios::binary);
+        if (!in) return false;
+        const std::vector<uint8_t> model{std::istreambuf_iterator<char>(in),
+                                         std::istreambuf_iterator<char>()};
+        if (!_modPlayer.loadData(Viceroy::makeAnthemModule(_gsound.getTrackVisualInfo(id),
+                                                           sixteenth, model))) {
+            return false;
+        }
+        name = "anthem built from Col30";
+    } else {
         return false;
     }
     Mix_QuerySpec(&_mixFreq, &_mixFormat, &_mixChannels);

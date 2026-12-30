@@ -42,19 +42,25 @@ int CongressSystem::calculateBellsRequired(const GameState& state, Colonize::Nat
 
 std::vector<Colonize::FoundingFatherId> CongressSystem::getEligibleCandidates(
     const GameState& state,
-    Colonize::Nation /*nation*/,
+    Colonize::Nation nation,
     const Colonize::GameData& gameData
 ) {
     std::vector<Colonize::FoundingFatherId> candidates;
+    const int n = static_cast<int>(nation);
+    if (n < 0 || n >= Colonize::NUM_NATIONS) {
+        return candidates;
+    }
     const int year = state.getYear();
     const auto& fathers = gameData.getFoundingFathers();
 
-    // Iterate through the 5 categories (Trade, Exploration, Military, Political, Religious)
+    // Iterate through the 5 categories (Trade, Exploration, Military, Political, Religious).
+    // Match VICEROY.EXE (0x3b7b0 / 0x3be08): eligibility is strictly per-nation
+    // (NationData::foundingFatherBitmap), never blocked by other nations.
     for (int cat = 0; cat < 5; ++cat) {
         std::vector<int> availableInCat;
         for (int i = 0; i < 5; ++i) {
             int fid = cat * 5 + i;
-            if (state.getFoundingFatherOwner(fid) == -1) {
+            if (!state.hasFoundingFather(static_cast<uint8_t>(n), fid)) {
                 availableInCat.push_back(fid);
             }
         }
@@ -105,18 +111,13 @@ void CongressSystem::electFather(
     const int n = static_cast<int>(nation);
     if (n < 0 || n >= Colonize::NUM_NATIONS) return;
 
-    state.setFoundingFatherOwner(fatherId, static_cast<int8_t>(n));
+    state.setNationFoundingFather(static_cast<uint8_t>(n), fatherId, true);
     state.setFoundingFatherCount(nation, state.getFoundingFatherCount(nation) + 1);
     state.setLibertyBellsTotal(nation, 0);
     if (n == state.getHumanPlayerIndex()) {
         state.setLastKingBuyBells(0);
     }
     state.getNation(n).nextFoundingFather = -1;
-    for (int o = 0; o < Colonize::NUM_NATIONS; ++o) {
-        if (o != n && state.getNation(o).nextFoundingFather == static_cast<int16_t>(fatherId)) {
-            state.getNation(o).nextFoundingFather = -1;
-        }
-    }
 
     // Apply immediate one-time historical traits
     switch (fatherId) {

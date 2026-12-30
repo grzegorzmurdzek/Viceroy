@@ -3,6 +3,10 @@
 #include "game/MovementSystem.h"
 #include "game/CongressSystem.h"
 #include "game/TurnSystem.h"
+#include "game/UnitActionSystem.h"
+#include "game/UnitSelectionDialog.h"
+#include "game/ai/ClassicDiplomacyStrategy.h"
+#include "models/Colony.h"
 #include "screens/DeclarationSignatureScreen.h"
 #include "colonize/GameData.h"
 #include <iostream>
@@ -408,6 +412,12 @@ void testRefAmphibiousLandingAndToryUprising() {
     bool ok = gameData.load(assets.string());
     assert(ok && "Failed to load game data");
 
+    // Place coastal land at Boston (10,10) and adjacent shore (11,10), leaving sea tiles offshore
+    Colonize::MapTile plainsTile{};
+    plainsTile.full = 0x02; // Plains
+    state->setTile(0, 10, 10, plainsTile);
+    state->setTile(0, 11, 10, plainsTile);
+
     // Add coastal colony with 50% SoL (Tory presence)
     Colonize::ColonyData col{};
     std::strncpy(col.name, "Boston", sizeof(col.name));
@@ -484,6 +494,57 @@ void testRefAmphibiousLandingAndToryUprising() {
         auto navalIntent = CombatSystem::checkCombatIntent(*state, gameData, rebelIdx, offshoreMow->x, offshoreMow->y);
         assert(navalIntent.status == CombatIntentStatus::None);
     }
+
+    // REF units must NEVER be selectable/playable by the human player
+    assert(getPlayerUnitsAtTile(*state, 0, landedTory->x, landedTory->y).empty());
+    if (offshoreMow) {
+        assert(getPlayerUnitsAtTile(*state, 0, offshoreMow->x, offshoreMow->y).empty());
+    }
+    for (size_t i = 0; i < state->getUnits().size(); ++i) {
+        const auto& u = state->getUnits()[i];
+        if (UnitActionSystem::isREFUnit(*state, u)) {
+            assert(!UnitActionSystem::isUnitMovable(*state, static_cast<int>(i)));
+            assert(!Colony::canAddUnitToColony(state->getColonies()[0], static_cast<int>(i), *state));
+        }
+    }
+
+    // With a withdrawn kingRefNation slot, REF waves spawn under kingRefNation (split from humanNation)
+    state->getHeader().kingRefNation = 2;
+    state->setPlayerControl(2, Colonize::PlayerControl::Withdrawn);
+    state->getUnits().clear();
+    state->setExpeditionaryForce(0, 6);
+    state->setExpeditionaryForce(1, 2);
+    state->setExpeditionaryForce(2, 2);
+    state->setExpeditionaryForce(3, 2);
+    TurnSystem::advanceTurn(*state, gameData);
+    int splitRefCount = 0;
+    for (size_t i = 0; i < state->getUnits().size(); ++i) {
+        const auto& u = state->getUnits()[i];
+        if (UnitActionSystem::isREFUnit(*state, u)) {
+            assert(u.owner == 2);
+            assert(!UnitActionSystem::isUnitMovable(*state, static_cast<int>(i)));
+            assert(getPlayerUnitsAtTile(*state, 0, u.x, u.y).empty());
+            splitRefCount++;
+        }
+    }
+    assert(splitRefCount > 0);
+
+    // Declaring Independence before Spanish Succession triggers Spanish Succession so kingRefNation
+    // always uses a dedicated Withdrawn slot (never sharing a slot with an active AI rival)
+    auto earlyRevState = GameState::createNewGame(Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Adams");
+    earlyRevState->setGameData(&gameData);
+    assert(earlyRevState->getHeader().kingRefNation == -1);
+    for (int n = 1; n < Colonize::NUM_NATIONS; ++n) {
+        assert(earlyRevState->getPlayerControl(n) == Colonize::PlayerControl::AI);
+    }
+    AI::AIDiplomacyPrompt succPrompt;
+    const bool didSuccession = AI::ClassicDiplomacyStrategy::ensureKingRefNationSlot(
+        *earlyRevState, gameData, &succPrompt, /*requireThresholds=*/false);
+    assert(didSuccession);
+    assert(succPrompt.dialogName == "SUCCESSION");
+    const int16_t refSlot = earlyRevState->getHeader().kingRefNation;
+    assert(refSlot >= 1 && refSlot < Colonize::NUM_NATIONS);
+    assert(earlyRevState->getPlayerControl(refSlot) == Colonize::PlayerControl::Withdrawn);
 
     std::cout << "REF amphibious invasion landing waves and Tory uprisings passed.\n";
 }

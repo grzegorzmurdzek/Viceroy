@@ -766,12 +766,18 @@ TEST(test_unit_sprite_index_mapping) {
   assert(viewport.getUnitSpriteIndex(unit) == 107);
   unit.profession = 27; // IndianConvert
   assert(viewport.getUnitSpriteIndex(unit) == 66);
+  unit.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier); // Unarmed Veteran Soldier
+  assert(viewport.getUnitSpriteIndex(unit) == 59);
+  unit.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon); // Unarmed Veteran Dragoon
+  assert(viewport.getUnitSpriteIndex(unit) == 59);
 
   // Soldier: ordinary vs veteran
   unit.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
   unit.profession = 19; // Free colonist equipped as soldier
   assert(viewport.getUnitSpriteIndex(unit) == 74);
   unit.profession = 21; // Veteran soldier
+  assert(viewport.getUnitSpriteIndex(unit) == 102);
+  unit.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon); // Demoted Veteran Dragoon as Soldier
   assert(viewport.getUnitSpriteIndex(unit) == 102);
 
   // Pioneer: ordinary vs hardy
@@ -1414,6 +1420,34 @@ TEST(test_entity_renderer_colony_village_and_units) {
   assert(Viceroy::SidePanelWidget::getColonySpriteIndex(2) == 1);
   assert(Viceroy::SidePanelWidget::getColonySpriteIndex(3) == 1); // Fort
   assert(Viceroy::SidePanelWidget::getColonySpriteIndex(7) == 2); // Fortress
+
+  // 1b. Verify EntityRenderer colony population color mapping (VICEROY.EXE 0x448B..0x44A8)
+  {
+    Colonize::ColonyData col{};
+    col.statusFlags = 0;
+    assert(Viceroy::EntityRenderer::getColonyPopulationColorIndex(col, 0) ==
+           Viceroy::PaletteIndex::White);
+    assert(Viceroy::EntityRenderer::getColonyPopulationColorIndex(col, 49) ==
+           Viceroy::PaletteIndex::White);
+    assert(Viceroy::EntityRenderer::getColonyPopulationColorIndex(col, 50) ==
+           Viceroy::PaletteIndex::SelectionGreen);
+    assert(Viceroy::EntityRenderer::getColonyPopulationColorIndex(col, 99) ==
+           Viceroy::PaletteIndex::SelectionGreen);
+    assert(Viceroy::EntityRenderer::getColonyPopulationColorIndex(col, 100) ==
+           Viceroy::PaletteIndex::ExclamCyanBright);
+
+    // Status flag hysteresis (0x04 = >=50% bright green, 0x02 = 100% bright cyan until <95%)
+    col.statusFlags = Viceroy::Colony::kColonyFlagSol50;
+    assert(Viceroy::EntityRenderer::getColonyPopulationColorIndex(col, 55) ==
+           Viceroy::PaletteIndex::SelectionGreen);
+    assert(Viceroy::EntityRenderer::getColonyPopulationColorIndex(col, 100) ==
+           Viceroy::PaletteIndex::ExclamCyanBright);
+
+    col.statusFlags =
+        Viceroy::Colony::kColonyFlagSol50 | Viceroy::Colony::kColonyFlagSol100;
+    assert(Viceroy::EntityRenderer::getColonyPopulationColorIndex(col, 96) ==
+           Viceroy::PaletteIndex::ExclamCyanBright);
+  }
 
   // 2. Verify EntityRenderer native village sprite index mapping
   // Inca (0) -> 13 (Stone City), Aztec (1) -> 12 (Step Pyramid)

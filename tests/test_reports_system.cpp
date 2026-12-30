@@ -636,10 +636,10 @@ void testColonizopediaScreen() {
     assert(colonistSprites[3] == 66);
     assert(colonistSprites[4] == 81);
     assert(colonistSprites[22] == 101);
-    assert(colonistSprites[23] == 102);
+    assert(colonistSprites[23] == 59);
     assert(colonistSprites[24] == 60);
     assert(colonistSprites[25] == 105);
-    assert(std::count(colonistSprites.begin(), colonistSprites.end(), size_t{102}) == 1);
+    assert(std::count(colonistSprites.begin(), colonistSprites.end(), size_t{59}) == 1);
     assert(std::count(colonistSprites.begin(), colonistSprites.end(), size_t{99}) == 0);
 
     assert((ColonizopediaScreen::getUnitVariationSprites(1) == std::vector<size_t>{ 74, 102 }));

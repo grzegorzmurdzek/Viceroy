@@ -531,11 +531,17 @@ void NativeSystem::updateAlarmTurn(GameState& state, const Colonize::GameData& g
 
 void NativeSystem::applyPocahontas(GameState& state, int nationIdx) {
     const bool singleNation = (nationIdx >= 0 && nationIdx < Colonize::NUM_NATIONS);
+    const int humanNation = state.getHumanPlayerIndex();
     for (int t = 0; t < Colonize::NUM_INDIAN_NATIONS; ++t) {
         for (int p = 0; p < Colonize::NUM_NATIONS; ++p) {
             if (singleNation && p != nationIdx) continue;
             if (auto* rel = state.getIndianRelations(t)) {
                 rel->aggr[p].aggr = 0;
+                rel->aggr[p].aggrHigh = 0;
+                rel->tensionAccumulator[p] = 0;
+                if (p == humanNation) {
+                    rel->aiFlags &= static_cast<uint8_t>(~Colonize::kIndianAiFlagGrudge);
+                }
             }
         }
     }
@@ -1651,7 +1657,9 @@ DemandTributeResult NativeSystem::resolveDemandTribute(
     res.advisorAsset = getPortraitAsset(state, villageIndex, unit->owner);
 
     // Demanding tribute always provokes tribal anger and increases alarm
-    village.setAlarm(unit->owner, static_cast<int16_t>(std::min(100, village.getAlarm(unit->owner) + 20)));
+    const int tributeAlarmDelta =
+        state.hasFoundingFather(unit->owner, Colonize::FoundingFatherId::Pocahontas) ? 10 : 20;
+    village.setAlarm(unit->owner, static_cast<int16_t>(std::min(100, village.getAlarm(unit->owner) + tributeAlarmDelta)));
 
     // Unit power factor
     int unitStrength = 1;

@@ -438,12 +438,16 @@ TEST(test_gsound_parser_and_midi_generation) {
     if (std::filesystem::exists(ViceroyTest::getAssetPath("GSOUND.COL"))) {
         Colonize::Gsound gsound(ViceroyTest::getAssetPath("GSOUND.COL"));
         assert(gsound.isLoaded());
-        assert(gsound.getTrackCount() == 38);
+        assert(gsound.getTrackCount() == 37);
 
-        // Check track querying & verified track IDs
+        // Check track querying & verified track IDs (VICEROY.EXE:0x233c0..0x2340a, 0x4fbe..0x4fe8)
+        assert(Colonize::MusicId::LoveForever == static_cast<Colonize::MusicId>(0x29));
+        assert(Colonize::MusicId::ToArms == static_cast<Colonize::MusicId>(0x31));
+        assert(Colonize::MusicId::IndianVictory == static_cast<Colonize::MusicId>(0x32));
+        assert(Colonize::MusicId::Natives == static_cast<Colonize::MusicId>(0x33));
         assert(Colonize::MusicId::OpeningVoyage == static_cast<Colonize::MusicId>(0x34));
-        assert(Colonize::MusicId::PizarroAtCuzco == static_cast<Colonize::MusicId>(0x35));
-        assert(Colonize::MusicId::TheFriarAndTheNun == static_cast<Colonize::MusicId>(0x36));
+        assert(Colonize::MusicId::Tenochtitlan == static_cast<Colonize::MusicId>(0x35));
+        assert(Colonize::MusicId::PizarroAtCuzco == static_cast<Colonize::MusicId>(0x36));
         assert(Colonize::MusicId::FountainOfYouth == static_cast<Colonize::MusicId>(0x37));
         assert(Colonize::MusicId::HolyCityChime == static_cast<Colonize::MusicId>(0x3c));
         assert(Colonize::MusicId::VictoryCelebration == static_cast<Colonize::MusicId>(0x3d));
@@ -459,9 +463,10 @@ TEST(test_gsound_parser_and_midi_generation) {
         assert(gsound.hasTrack(Colonize::MusicId::BirdSong));
         assert(gsound.hasTrack(Colonize::MusicId::OpeningVoyage));
         assert(gsound.getTrackInfo(Colonize::MusicId::OpeningVoyage)->voices.size() == 8);
+        assert(gsound.hasTrack(Colonize::MusicId::Tenochtitlan));
+        assert(gsound.getTrackInfo(Colonize::MusicId::Tenochtitlan)->voices.size() == 5);
         assert(gsound.hasTrack(Colonize::MusicId::PizarroAtCuzco));
         assert(gsound.getTrackInfo(Colonize::MusicId::PizarroAtCuzco)->voices.size() == 5);
-        assert(gsound.hasTrack(Colonize::MusicId::TheFriarAndTheNun));
         assert(gsound.hasTrack(Colonize::MusicId::FountainOfYouth));
         assert(gsound.hasTrack(Colonize::MusicId::HolyCityChime));
         assert(gsound.hasTrack(Colonize::MusicId::VictoryCelebration));
@@ -1485,13 +1490,13 @@ TEST(test_batch1_parsers_gsound_dialog_wrap_regressions) {
         assert(!f.effect.empty());
     }
 
-    // 3. Gsound track table fixes (JineTheCavalry, Hornpipe, TheFriarAndTheNun)
+    // 3. Gsound track table fixes (JineTheCavalry, Hornpipe, PizarroAtCuzco)
     if (std::filesystem::exists(ViceroyTest::getAssetPath("GSOUND.COL"))) {
         Colonize::Gsound gsound(ViceroyTest::getAssetPath("GSOUND.COL"));
         assert(gsound.isLoaded());
         for (auto mid : {Colonize::MusicId::JineTheCavalry,
                          Colonize::MusicId::Hornpipe,
-                         Colonize::MusicId::TheFriarAndTheNun}) {
+                         Colonize::MusicId::PizarroAtCuzco}) {
             assert(gsound.hasTrack(mid));
             auto midi = gsound.createStandardMidi(mid);
             assert(midi.size() > 64);
@@ -1742,8 +1747,8 @@ TEST(test_gsound_multivoice_vm_harmony_sync) {
         assert(ticks[0] == 5439 && ticks[1] == 5439 && ticks[2] == 5551);
     }
 
-    // 2. LoveForever & Cornwall: harmony voice 1 follows backward 0xFB jump into voice 0's stream.
-    for (auto mid : {Colonize::MusicId::LoveForever, Colonize::MusicId::Cornwall}) {
+    // 2. WashingtonArtilleryMarch (0x2B) & Cornwall: harmony voice 1 follows backward 0xFB jump into voice 0's stream.
+    for (auto mid : {Colonize::MusicId::WashingtonArtilleryMarch, Colonize::MusicId::Cornwall}) {
         auto vis = gsound.getTrackVisualInfo(mid);
         size_t v1Count = 0;
         for (const auto& n : vis.notes) {
@@ -1752,9 +1757,9 @@ TEST(test_gsound_multivoice_vm_harmony_sync) {
         assert(v1Count > 100);
     }
 
-    // 3. Tenochtitlan: 0xEC random table patch must NOT produce simultaneous chords within a single voice.
+    // 3. Natives (0x33): 0xEC random table patch must NOT produce simultaneous chords within a single voice.
     {
-        auto vis = gsound.getTrackVisualInfo(Colonize::MusicId::Tenochtitlan);
+        auto vis = gsound.getTrackVisualInfo(Colonize::MusicId::Natives);
         assert(!vis.notes.empty());
         for (size_t i = 1; i < vis.notes.size(); ++i) {
             for (size_t j = 0; j < i; ++j) {

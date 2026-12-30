@@ -193,21 +193,20 @@ When starting a track via `0x19BC`, the driver routine parses the track definiti
 | `0x25` | **Jine the Cavalry** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
 | `0x26` | **Joe Clark** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, Voice 5: Ch 6 |
 | `0x27` | **Little Fiddle** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4 |
-| `0x28` | **Love Forever** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
-| `0x29` | **York Fusiliers** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
-| `0x2A` | **Washington Artillery March** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
-| `0x2B` | **Road to Boston** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
-| `0x2C` | **Independence Way** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
-| `0x2D` | **The Reveille** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
-| `0x2E` | **Successful Campaign** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
-| `0x2F` | **Morelli's Lesson** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
-| `0x30` | **To Arms** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
-| `0x31` | **Indian Victory** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
-| `0x32` | **Natives** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
-| `0x33` | **Tenochtitlan** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
+| `0x29` | **Love Forever** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
+| `0x2A` | **York Fusiliers** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
+| `0x2B` | **Washington Artillery March** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
+| `0x2C` | **Road to Boston** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
+| `0x2D` | **Independence Way** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, **Voice 5: Ch 9 (Drums)** |
+| `0x2E` | **The Reveille** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
+| `0x2F` | **Successful Campaign** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
+| `0x30` | **Morelli's Lesson** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
+| `0x31` | **To Arms** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
+| `0x32` | **Indian Victory** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
+| `0x33` | **Natives** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
 | `0x34` | **Opening Voyage** | Voices 0–7: Ch 1, Ch 2, Ch 3, Ch 4, Ch 5, Ch 6, Ch 7, Ch 8 (8-voice polyphony) |
-| `0x35` | **Pizarro at Cuzco** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
-| `0x36` | **The Friar and the Nun** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
+| `0x35` | **Tenochtitlan** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5 |
+| `0x36` | **Pizarro at Cuzco** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, **Voice 4: Ch 9 (Drums)** |
 | `0x37` | **Fountain of Youth** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, Voice 5: Ch 6 |
 | `0x38` | **Bonny Morn** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4, Voice 4: Ch 5, Voice 5: Ch 6 |
 | `0x39` | **Hornpipe** | Voice 0: Ch 1, Voice 1: Ch 2, Voice 2: Ch 3, Voice 3: Ch 4 |

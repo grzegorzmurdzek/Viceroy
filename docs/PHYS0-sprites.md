@@ -165,20 +165,20 @@ This gives 16 possible combinations (0-15) for each feature type, covering all p
 ### Resources (89-102)
 | Index | Description |
 |-------|-------------|
-| 89 | Small silver patch |
+| 89 | Depleted Mine (small silver patch) |
 | 90 | Oasis |
-| 91 | Cornfield |
+| 91 | Wheat |
 | 92 | Cotton |
 | 93 | Tobacco |
 | 94 | Sugar cane |
-| 95 | Iron ore |
+| 95 | Minerals |
 | 96 | Fishery |
-| 97 | Fur |
-| 98 | Deer |
-| 99 | Pine |
-| 100 | Separator (unused) |
-| 101 | Big silver patch |
-| 102 | Wheat field |
+| 97 | Beaver / Fur |
+| 98 | Game / Deer |
+| 99 | Prime Timber / Pine |
+| 100 | Separator (1x1 unused) |
+| 101 | Silver Deposit (big silver patch) |
+| 102 | Ore Deposit (hills iron ore boulder) |
 
 ### Special Tiles (103-111)
 | Index | Description |

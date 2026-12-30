@@ -1029,12 +1029,12 @@ flowchart TD
   - **Data-Driven Base Stats:** Base unit attack strengths, defense ratings, and terrain defensive bonuses are queried dynamically from `NAMES.TXT` (`@UNIT`, `@UNFORESTED`, `@FORESTED`, `@OTHER`) via [`GameData::getUnits()`](../src/colonize/include/colonize/GameData.h#L352) and [`GameData::getTerrain()`](../src/colonize/include/colonize/GameData.h#L320). `[DONE - CombatSystem::getBaseAttack, getBaseDefense]`
   - Attacker receives $+50\%$ surprise attack bonus in open wilderness. `[DONE - CombatSystem::calculateCombatOdds]`
   - Terrain defense bonuses: Forest $+50\%$, Hills $+100\%$, Mountains $+150\%$. `[DONE - CombatSystem::calculateCombatOdds]`
-  - Fortifications: Stockade $+100\%$, Fort $+150\%$, Fortress $+200\%$. `[DONE - CombatSystem::calculateCombatOdds]`
-  - Artillery: Severe penalties outside fortifications (-75%); $+100\%$ attack/defense bonus inside fortifications; $+75\%$ defense bonus inside fortified colonies against Indian raids (Manual p. 132). `[DONE - CombatSystem::calculateCombatOdds]`
+  - Fortifications: Unfortified Colony $+50\%$, Stockade $+100\%$, Fort $+150\%$, Fortress $+200\%$. `[DONE - CombatSystem::calculateCombatOdds]`
+  - Artillery: Severe open-ground penalty ($-75\%$, exempt when attacking settlements or fortified European units, or when fortified in defense); $+50\%$ standard Attack Bonus on offense; $+100\%$ defense bonus inside colonies; $+75\%$ defense bonus inside fortified colonies against Indian raids (Manual p. 132). `[DONE - CombatSystem::calculateCombatOdds]`
   - Native Ambush Bonus: Natives receive terrain defense bonus attacking or defending in mountains, hills, forests against non-scout Europeans. `[DONE - CombatSystem::calculateCombatOdds]`
   - Colonial Forces Ambush Bonus: Colonial forces receive ambush bonus against King's regulars in countryside. `[DONE - CombatSystem::calculateCombatOdds]`
-  - Fatigue Penalty: Attacking with $< 1$ MP reduces effective attack strength proportionally; triggers authentic `@HALF` ("Your Excellency, these men are tired...") confirmation dialog when Combat Analysis option is disabled. `[DONE - GameScreenDialogs]`
-  - Combat Analysis option displays odds breakdown before confirming attack (dialog strings from `LABELS.TXT` lines 90–105). `[DONE - GameScreen::promptCombatAnalysisDialog]`
+  - Fatigue Penalty: Attacking with $< 1$ MP reduces effective attack strength proportionally; triggers authentic `@HALF` ("Your Excellency, these men are tired...") confirmation dialog before combat / Combat Analysis. `[DONE - GameScreenDialogs]`
+  - Combat Analysis option displays odds breakdown for both player-initiated attacks and AI attacks on human units/colonies (dialog strings from `LABELS.TXT` lines 90–105). `[DONE - GameScreen::promptCombatAnalysisDialog, promptAICombatAnalysisDialog]`
     - **Combat Analysis Graphical Dialog Specification (Ground-Truth Reverse-Engineered):**
       - **Geometry & Alignment:** Centered on 320x200 canvas with width $W = 214\text{px}$ ($X = 53$); height scales dynamically with modifier count: $H = 22 + 18 + (\max(\text{atkMods}, \text{defMods}) \times 16) + 10$ ($H = 66, Y = 67$ for 1 modifier).
       - **Frame & Texture:** Rendered using `WindowFrameRenderer::drawFramedBox` with `WOODTILE.SS` background texture and 4px drop shadow (`WindowFrameRenderer::drawShadow`).
@@ -1050,7 +1050,7 @@ flowchart TD
         - Right-aligned base defense stat in `GoldEmphasis` at $X = \text{dialogX} + 186, Y = \text{dialogY} + 26$.
         - Defender modifier rows: 16x16 thumbnail visual icon at $X = \text{dialogX} + 108$ for `Terrain` (composite tile thumbnail rendered via `TileRenderer::renderTile`) and `Colony`/`Fortified` (`BUILDING.SS` sprite index 8 for Stockade, 9 for Fort, 10 for Fortress). Text label in `TextGreen` at $X = \text{dialogX} + 126$, signed percentage right-aligned in `GoldEmphasis` at $X = \text{dialogX} + 186$.
       - **Palette Colors Only:** Strictly palette-driven via `VICEROY.PAL` / `PaletteConstants.h` (`TextGreen`, `GoldEmphasis`, `Black`, `BrownHighlight`).
-      - **User Controls:** Left-Click, Enter, Space, or 'A' confirms attack; Right-Click or Escape cancels combat engagement.
+      - **User Controls:** On player-initiated attacks, Left-Click, Enter, Space, or 'A' confirms attack (playing the combat animation via `resolveAndAnimateCombat`); Right-Click or Escape cancels combat engagement. On AI-initiated attacks against human units/colonies, any click or key dismisses the breakdown and plays the AI combat animation.
   - **Francis Drake Founding Father Trait:**
     - With Francis Drake in Continental Congress, all Privateer units receive a permanent $+50\%$ combat strength bonus (attack and defense increased from 8 to 12). `[DONE - CombatSystem::calculateCombatOdds]`
 
@@ -1120,7 +1120,7 @@ flowchart TD
 - **Acceptance Criteria:**
   - When treasury reaches ~5000 gold, foreign envoy offers combined-arms mercenary package (veteran dragoons, soldiers, artillery) for a lump sum. `[DONE - CombatSystem::isEligibleForMercenaries, getMercenaryOffer]`
   - Periodically prompted during turn advance via authentic `@MERCENARIES` dialog with options to decline or pay the lump sum. `[DONE - TurnSystem::advanceTurn & GameScreen]`
-  - Upon purchase, troops are delivered directly to the European docks and `@MERCS` confirms arrival. `[DONE - CombatSystem::executeMercenaryPurchase & GameScreen]`
+  - Upon purchase, the map centers on a player-owned coastal colony, a temporary Man-O'-War arrives offshore, `@MERCS` confirms arrival (`"%STRING1 mercenaries arrive in %STRING0."`), each mercenary disembarks onto the colony tile assigned to the player's nation, and the temporary ship departs and disappears (`VICEROY.EXE:0x3D30E..0x3D747`). `[DONE - CombatSystem::findMercenaryDeliveryTarget, executeMercenaryPurchase & GameScreen]`
   - Player can buy entire package or decline; cannot purchase piecemeal. `[DONE - CombatSystem::executeMercenaryPurchase]`
 
 ---

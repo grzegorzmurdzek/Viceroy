@@ -1,4 +1,5 @@
 #include "screens/ScoreScreen.h"
+#include "game/UnitActionSystem.h"
 #include "managers/AssetManager.h"
 #include "rendering/EntityRenderer.h"
 #include <algorithm>
@@ -138,7 +139,8 @@ void ScoreScreen::render(SDL_Renderer* renderer) {
 
     // B. Units on map
     for (const auto& u : _gameState.getUnits()) {
-        if (u.type != 0xFF && u.owner == natIdx) {
+        if (u.type != 0xFF && u.owner == natIdx &&
+            !UnitActionSystem::isREFUnit(_gameState, u)) {
             if (u.type == static_cast<uint8_t>(Colonize::UnitType::Colonist)) {
                 if (u.profession == static_cast<uint8_t>(Colonize::Profession::PettyCriminal) ||
                     u.profession == static_cast<uint8_t>(Colonize::Profession::IndenturedServant)) {
@@ -190,7 +192,7 @@ void ScoreScreen::render(SDL_Renderer* renderer) {
     int fatherCount = 0;
     std::vector<std::string> fatherNames;
     for (int i = 0; i < Colonize::NUM_FOUNDING_FATHERS; ++i) {
-        if (_gameState.getFoundingFatherOwner(i) == natIdx) {
+        if (_gameState.hasFoundingFather(static_cast<uint8_t>(natIdx), i)) {
             fatherCount++;
             if (_gameData && i < static_cast<int>(_gameData->getFoundingFathers().size())) {
                 fatherNames.push_back(_gameData->getFoundingFathers()[i].name);

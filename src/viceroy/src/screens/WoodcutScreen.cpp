@@ -40,8 +40,8 @@ WoodcutScreen::PlaqueFontColors WoodcutScreen::resolvePlaqueFontColors(
     return result;
 }
 
-WoodcutScreen::WoodcutScreen(WoodcutEvent eventType, std::string customTitle, std::string customMessage, std::function<void()> onDismiss)
-    : _eventType(eventType), _title(std::move(customTitle)), _message(std::move(customMessage)), _onDismiss(std::move(onDismiss)) {
+WoodcutScreen::WoodcutScreen(WoodcutEvent eventType, std::string customTitle, std::string customMessage, std::function<void()> onDismiss, Colonize::MusicId musicOverride)
+    : _eventType(eventType), _title(std::move(customTitle)), _message(std::move(customMessage)), _onDismiss(std::move(onDismiss)), _musicOverride(musicOverride) {
 }
 
 void WoodcutScreen::onEnter() {
@@ -90,27 +90,31 @@ void WoodcutScreen::onEnter() {
 
     // Play milestone fanfare or music track
     if (_soundManager) {
-        switch (_eventType) {
-            case WoodcutEvent::FountainOfYouth:
-                _soundManager->playEventMusic(Colonize::MusicId::FountainOfYouth);
-                break;
-            case WoodcutEvent::TheAztecEmpire:
-                _soundManager->playEventMusic(Colonize::MusicId::Tenochtitlan);
-                break;
-            case WoodcutEvent::TheIncaNation:
-                _soundManager->playEventMusic(Colonize::MusicId::PizarroAtCuzco);
-                break;
-            case WoodcutEvent::MeetingTheNatives:
-            case WoodcutEvent::EnteringIndianVillage:
-            case WoodcutEvent::IndianRaid:
-                _soundManager->playEventMusic(Colonize::MusicId::Natives);
-                break;
-            case WoodcutEvent::BuildingAColony:
-                // ColonyFounded SFX plays instead of SuccessfulCampaign music (DOS 0x40bad + 0x547c)
-                break;
-            default:
-                _soundManager->playEventMusic(Colonize::MusicId::SuccessfulCampaign);
-                break;
+        if (_musicOverride != Colonize::MusicId::None) {
+            _soundManager->playEventMusic(_musicOverride);
+        } else {
+            switch (_eventType) {
+                case WoodcutEvent::FountainOfYouth:
+                    _soundManager->playEventMusic(Colonize::MusicId::FountainOfYouth);
+                    break;
+                case WoodcutEvent::TheAztecEmpire:
+                    _soundManager->playEventMusic(Colonize::MusicId::Tenochtitlan);
+                    break;
+                case WoodcutEvent::TheIncaNation:
+                    _soundManager->playEventMusic(Colonize::MusicId::PizarroAtCuzco);
+                    break;
+                case WoodcutEvent::MeetingTheNatives:
+                case WoodcutEvent::EnteringIndianVillage:
+                case WoodcutEvent::IndianRaid:
+                    _soundManager->playEventMusic(Colonize::MusicId::Natives);
+                    break;
+                case WoodcutEvent::BuildingAColony:
+                    // ColonyFounded SFX plays instead of SuccessfulCampaign music (DOS 0x40bad + 0x547c)
+                    break;
+                default:
+                    _soundManager->playEventMusic(Colonize::MusicId::SuccessfulCampaign);
+                    break;
+            }
         }
     }
 }

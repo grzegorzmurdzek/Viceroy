@@ -1,9 +1,11 @@
 #pragma once
 
 #include "colonize/SaveGame.h"
+#include "game/CombatSystem.h"
 #include "screens/WoodcutScreen.h"
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -66,6 +68,10 @@ struct AIMoveEvent {
     Colonize::UnitData unitSnapshot{};
     bool isCombat = false;
     bool visibleToHuman = false;
+    std::optional<CombatOdds> combatOdds;
+    Colonize::UnitData defenderSnapshot{};
+    bool hasDefenderSnapshot = false;
+    bool involvesHumanDefender = false;
 };
 
 /**

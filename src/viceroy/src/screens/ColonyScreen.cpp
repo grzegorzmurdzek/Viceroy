@@ -363,6 +363,7 @@ void ColonyScreen::onEnter() {
     if (!shown && gd) {
       for (const auto &u : _gameState->getUnits()) {
         if (u.type != 0xFF && u.owner == col.nation &&
+            !UnitActionSystem::isREFUnit(*_gameState, u) &&
             !u.isInEuropeOrTransit() && u.x == col.x && u.y == col.y &&
             MovementSystem::isNavalUnit(*gd, u.type)) {
           shown = tryTutorial(12, {{"%STRING0", std::string(col.name)}});
@@ -1193,7 +1194,8 @@ std::vector<int> ColonyScreen::getColonyDockUnitIndices(
     if (unit.type == 0xFF || unit.isInEuropeOrTransit())
       continue;
     if (unit.x == colony.x && unit.y == colony.y &&
-        unit.owner == colony.nation) {
+        unit.owner == colony.nation &&
+        !UnitActionSystem::isREFUnit(*_gameState, unit)) {
       if (isShipOrWagon(unit.type)) {
         indices.push_back(static_cast<int>(u));
       }
@@ -1515,7 +1517,8 @@ std::vector<int> ColonyScreen::getColonyMilitaryUnitIndices(
     if (unit.type == 0xFF || unit.isInEuropeOrTransit())
       continue;
     if (unit.x == colony.x && unit.y == colony.y &&
-        unit.owner == colony.nation) {
+        unit.owner == colony.nation &&
+        !UnitActionSystem::isREFUnit(*_gameState, unit)) {
       if (!isShipOrWagon(unit.type)) {
         if (_gameData &&
             MovementSystem::getCarrierUnitIndex(*_gameState, *_gameData,
@@ -2727,17 +2730,33 @@ ScreenResult ColonyScreen::handleCitizenDrop(int vx, int vy, int draggedCitizen,
       {15, layout.armory, 44, 22, col.buildings.armory > 0},
       {8, layout.docks, 75, 48, col.buildings.docks > 0}};
 
+  const Colonize::GameData *gd =
+      _gameData ? _gameData.get() : _gameState->getGameData();
   for (const auto &b : bldgs) {
     if (!b.built)
       continue;
     if (vx >= b.pos.x && vx < b.pos.x + b.w && vy >= b.pos.y &&
         vy < b.pos.y + b.h + 2) {
-      if (col.occupation[draggedCitizen] != b.occupation &&
-          Colony::canAssignToBuilding(col, b.occupation)) {
-        Colony::assignToBuilding(col, draggedCitizen, b.occupation);
-        _focusTarget = FocusTarget::SettlementBuilding;
-        _selectedCitizenIndex = draggedCitizen;
-        return ScreenResult::Continue;
+      if (col.occupation[draggedCitizen] != b.occupation) {
+        if (b.occupation == 18) {
+          const auto eligibility = Colony::checkTeacherEligibility(
+              col, col.profession[draggedCitizen], gd, draggedCitizen);
+          if (eligibility != Colony::TeacherEligibility::Eligible) {
+            promptTeacherEligibilityDialog(
+                eligibility, col.profession[draggedCitizen], col);
+            return ScreenResult::Continue;
+          }
+          Colony::assignToBuilding(col, draggedCitizen, b.occupation, gd);
+          _focusTarget = FocusTarget::SettlementBuilding;
+          _selectedCitizenIndex = draggedCitizen;
+          return ScreenResult::Continue;
+        }
+        if (Colony::canAssignToBuilding(col, b.occupation)) {
+          Colony::assignToBuilding(col, draggedCitizen, b.occupation, gd);
+          _focusTarget = FocusTarget::SettlementBuilding;
+          _selectedCitizenIndex = draggedCitizen;
+          return ScreenResult::Continue;
+        }
       }
       break;
     }
@@ -2773,6 +2792,18 @@ ScreenResult ColonyScreen::handleOutsideUnitDrop(int vx, int vy,
       int offsetIdx = getTileIndexFromOffset(dx, dy);
       if (offsetIdx >= 0 && offsetIdx < 8) {
         if (Colony::canAddUnitToColony(col, draggedOutsideUnit, *_gameState)) {
+          const int tx = static_cast<int>(col.x) + dx;
+          const int ty = static_cast<int>(col.y) + dy;
+          if (tx < 0 || tx >= _gameState->getMapWidth() || ty < 0 ||
+              ty >= _gameState->getMapHeight()) {
+            return ScreenResult::Continue;
+          }
+          const auto *draggedU = _gameState->getUnit(draggedOutsideUnit);
+          const uint8_t targetL0 = _gameState->getTile(0, tx, ty).full;
+          if (Colonize::isWaterTile(targetL0) && col.buildings.docks == 0 &&
+              (!draggedU || draggedU->profession != 8)) {
+            return ScreenResult::Continue;
+          }
           if (checkAndPromptIndianLandDialog(offsetIdx, -1,
                                              draggedOutsideUnit)) {
             return ScreenResult::Continue;
@@ -2816,22 +2847,54 @@ ScreenResult ColonyScreen::handleOutsideUnitDrop(int vx, int vy,
       {15, layout.armory, 44, 22, col.buildings.armory > 0},
       {8, layout.docks, 75, 48, col.buildings.docks > 0}};
 
+  const Colonize::GameData *gd =
+      _gameData ? _gameData.get() : _gameState->getGameData();
   for (const auto &b : bldgs) {
     if (!b.built)
       continue;
     if (vx >= b.pos.x && vx < b.pos.x + b.w && vy >= b.pos.y &&
         vy < b.pos.y + b.h + 2) {
-      if (Colony::canAddUnitToColony(col, draggedOutsideUnit, *_gameState) &&
-          Colony::canAssignToBuilding(col, b.occupation)) {
-        int newIdx =
-            Colony::addUnitToColony(col, *_gameState, draggedOutsideUnit);
-        if (newIdx >= 0) {
-          onGlobalUnitRemoved(draggedOutsideUnit);
-          Colony::assignToBuilding(col, newIdx, b.occupation);
-          _activeUnitType = ActiveUnitType::Citizen;
-          _selectedCitizenIndex = newIdx;
-          _focusTarget = FocusTarget::SettlementBuilding;
-          return ScreenResult::Continue;
+      if (Colony::canAddUnitToColony(col, draggedOutsideUnit, *_gameState)) {
+        if (b.occupation == 18) {
+          const auto *u = _gameState->getUnit(draggedOutsideUnit);
+          const uint8_t rawProf = u ? u->profession : 19;
+          const uint8_t unitProf =
+              (rawProf ==
+               static_cast<uint8_t>(Colonize::Profession::VeteranDragoon))
+                  ? static_cast<uint8_t>(Colonize::Profession::VeteranSoldier)
+                  : rawProf;
+          const auto eligibility =
+              Colony::checkTeacherEligibility(col, unitProf, gd);
+          if (eligibility != Colony::TeacherEligibility::Eligible) {
+            // Strip muskets/horses/tools back into colony stock and revert to
+            // ordinary/unarmed profession before showing the rejection dialog.
+            if (Colony::canDisarmUnit(col, draggedOutsideUnit, *_gameState)) {
+              Colony::disarmUnit(col, *_gameState, draggedOutsideUnit);
+            }
+            promptTeacherEligibilityDialog(eligibility, unitProf, col);
+            return ScreenResult::Continue;
+          }
+          int newIdx =
+              Colony::addUnitToColony(col, *_gameState, draggedOutsideUnit);
+          if (newIdx >= 0) {
+            onGlobalUnitRemoved(draggedOutsideUnit);
+            Colony::assignToBuilding(col, newIdx, b.occupation, gd);
+            _activeUnitType = ActiveUnitType::Citizen;
+            _selectedCitizenIndex = newIdx;
+            _focusTarget = FocusTarget::SettlementBuilding;
+            return ScreenResult::Continue;
+          }
+        } else if (Colony::canAssignToBuilding(col, b.occupation)) {
+          int newIdx =
+              Colony::addUnitToColony(col, *_gameState, draggedOutsideUnit);
+          if (newIdx >= 0) {
+            onGlobalUnitRemoved(draggedOutsideUnit);
+            Colony::assignToBuilding(col, newIdx, b.occupation, gd);
+            _activeUnitType = ActiveUnitType::Citizen;
+            _selectedCitizenIndex = newIdx;
+            _focusTarget = FocusTarget::SettlementBuilding;
+            return ScreenResult::Continue;
+          }
         }
       }
       break;
@@ -4240,29 +4303,41 @@ void ColonyScreen::promptAbandonColonyDialog(int citizenIdx, int optionIndex,
       if (opt == 0) { // Yes, it is God's will.
         if (_gameState && _colonyIndex >= 0 &&
             _colonyIndex < static_cast<int>(_gameState->getColonies().size())) {
-          auto &col = _gameState->getColonies()[_colonyIndex];
-          if (optionIndex == 1) {
-            Colony::removeColonistToMap(col, *_gameState, citizenIdx);
-          } else if (optionIndex == 2) {
-            Colony::equipPioneer(col, *_gameState, citizenIdx, pioneerTools);
-          } else if (optionIndex == 3) {
-            Colony::armSoldier(col, *_gameState, citizenIdx);
-          } else if (optionIndex == 4) {
-            Colony::equipScout(col, *_gameState, citizenIdx);
-          } else if (optionIndex == 5) {
-            Colony::armDragoon(col, *_gameState, citizenIdx);
-          } else if (optionIndex == 6) {
-            Colony::blessMissionary(col, *_gameState, citizenIdx);
-          } else {
-            Colony::abandonColony(_colonyIndex, *_gameState, citizenIdx);
+          Colonize::UnitType targetType = Colonize::UnitType::Colonist;
+          switch (optionIndex) {
+          case 1:
+            targetType = Colonize::UnitType::Colonist;
+            break;
+          case 2:
+            targetType = Colonize::UnitType::Pioneer;
+            break;
+          case 3:
+            targetType = Colonize::UnitType::Soldier;
+            break;
+          case 4:
+            targetType = Colonize::UnitType::Scout;
+            break;
+          case 5:
+            targetType = Colonize::UnitType::Dragoon;
+            break;
+          case 6:
+            targetType = Colonize::UnitType::Missionary;
+            break;
+          default:
+            targetType = Colonize::UnitType::Colonist;
+            break;
           }
-          if (_colonyIndex <
-                  static_cast<int>(_gameState->getColonies().size()) &&
-              _gameState->getColonies()[_colonyIndex].population == 0) {
-            TradeRouteSystem::onColonyRemoved(*_gameState, _colonyIndex);
-            _gameState->removeColony(_colonyIndex);
+
+          if (Colony::abandonColony(_colonyIndex, *_gameState, citizenIdx,
+                                    targetType, pioneerTools)) {
+            if (targetType == Colonize::UnitType::Soldier) {
+              playSound(Colonize::SoundId::WeaponReload);
+            } else if (targetType == Colonize::UnitType::Scout ||
+                       targetType == Colonize::UnitType::Dragoon) {
+              playSound(Colonize::SoundId::CavalryGallop);
+            }
+            _pendingPopScreen = true;
           }
-          _pendingPopScreen = true;
         }
       }
       closeActiveDialog();
@@ -4276,6 +4351,60 @@ void ColonyScreen::promptKeepStockadeDialog() {
                  ? getDialogManager()->createDialog("KEEPSTOCKADE")
                  : nullptr;
   if (dlg) {
+    dlg->setOptionActivatedCallback(
+        [this](Dialog & /*dialog*/, int /*optionIndex*/) {
+          closeActiveDialog();
+        });
+    setActiveDialog(std::move(dlg));
+  }
+}
+
+void ColonyScreen::promptTeacherEligibilityDialog(
+    Colony::TeacherEligibility reason, uint8_t profession,
+    const Colonize::ColonyData &col) {
+  if (!getDialogManager())
+    return;
+  std::string dialogName;
+  switch (reason) {
+  case Colony::TeacherEligibility::NotASpecialist:
+    dialogName = "NOTEACHER";
+    break;
+  case Colony::TeacherEligibility::NeedCollege:
+    dialogName = "NEEDCOLLEGE";
+    break;
+  case Colony::TeacherEligibility::NeedUniversity:
+    dialogName = "NEEDUNIVERSITY";
+    break;
+  case Colony::TeacherEligibility::SchoolFull: {
+    const int tier = Colony::getSchoolCapacity(col);
+    if (tier == 1) {
+      dialogName = "SCHOOL1";
+    } else if (tier == 2) {
+      dialogName = "COLLEGE2";
+    } else {
+      return;
+    }
+    break;
+  }
+  default:
+    return;
+  }
+
+  auto dlg = getDialogManager()->createDialog(dialogName);
+  if (dlg) {
+    if (reason == Colony::TeacherEligibility::NeedCollege ||
+        reason == Colony::TeacherEligibility::NeedUniversity) {
+      const Colonize::GameData *gd =
+          _gameData ? _gameData.get()
+                    : (_gameState ? _gameState->getGameData() : nullptr);
+      std::string profName;
+      if (gd) {
+        if (const auto *pInfo = gd->getProfessionByIndex(profession)) {
+          profName = pInfo->name;
+        }
+      }
+      dlg->setPlaceholder("%STRING0", profName);
+    }
     dlg->setOptionActivatedCallback(
         [this](Dialog & /*dialog*/, int /*optionIndex*/) {
           closeActiveDialog();
@@ -4489,9 +4618,14 @@ bool ColonyScreen::checkAndPromptIndianLandDialog(int offsetIdx,
       if (tribeIndex >= 0 && tribeIndex < 8) {
         auto *rel = _gameState->getIndianRelations(tribeIndex);
         if (rel) {
+          const int aggrDelta = _gameState->hasFoundingFather(
+                                    colony.nation,
+                                    Colonize::FoundingFatherId::Pocahontas)
+                                    ? 10
+                                    : 20;
           int curAggr = rel->aggr[colony.nation].aggr;
           rel->aggr[colony.nation].aggr =
-              static_cast<uint8_t>(std::min(100, curAggr + 20));
+              static_cast<uint8_t>(std::min(100, curAggr + aggrDelta));
         }
       }
 
@@ -4840,6 +4974,34 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
         }
         _selectedCitizenIndex = newIdx;
         _focusTarget = FocusTarget::MiniMapTile;
+      } else if (selectedJob == 18) {
+        const uint8_t normalizedProf =
+            (unitProf ==
+             static_cast<uint8_t>(Colonize::Profession::VeteranDragoon))
+                ? static_cast<uint8_t>(Colonize::Profession::VeteranSoldier)
+                : unitProf;
+        const auto eligibility =
+            Colony::checkTeacherEligibility(colony, normalizedProf, gdLocal);
+        if (eligibility != Colony::TeacherEligibility::Eligible) {
+          // Strip muskets/horses/tools back into colony stock and revert to
+          // ordinary/unarmed profession before showing the rejection dialog.
+          if (Colony::canDisarmUnit(colony, outsideUnitIndex, *_gameState)) {
+            Colony::disarmUnit(colony, *_gameState, outsideUnitIndex);
+          }
+          closeActiveDialog();
+          promptTeacherEligibilityDialog(eligibility, normalizedProf, colony);
+          return;
+        }
+        int newIdx =
+            Colony::addUnitToColony(colony, *_gameState, outsideUnitIndex);
+        if (newIdx < 0) {
+          closeActiveDialog();
+          return;
+        }
+        onGlobalUnitRemoved(outsideUnitIndex);
+        Colony::assignToBuilding(colony, newIdx, selectedJob, gdLocal);
+        _selectedCitizenIndex = newIdx;
+        _focusTarget = FocusTarget::SettlementBuilding;
       } else if (Colony::canAssignToBuilding(colony, selectedJob)) {
         int newIdx =
             Colony::addUnitToColony(colony, *_gameState, outsideUnitIndex);
@@ -4848,7 +5010,7 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
           return;
         }
         onGlobalUnitRemoved(outsideUnitIndex);
-        Colony::assignToBuilding(colony, newIdx, selectedJob);
+        Colony::assignToBuilding(colony, newIdx, selectedJob, gdLocal);
         _selectedCitizenIndex = newIdx;
         _focusTarget = FocusTarget::SettlementBuilding;
       } else {
@@ -4916,13 +5078,25 @@ void ColonyScreen::openInColonyProfessionDialog(int citizenIndex,
       }
     } else {
       // Indoor job in building
-      for (int t = 0; t < 8; ++t) {
-        if (colony.tiles[t] == citizenIndex) {
-          colony.tiles[t] = -1;
+      if (selectedJob == 18 && colony.occupation[citizenIndex] != 18) {
+        const auto eligibility = Colony::checkTeacherEligibility(
+            colony, colony.profession[citizenIndex], gdLocal, citizenIndex);
+        if (eligibility != Colony::TeacherEligibility::Eligible) {
+          closeActiveDialog();
+          promptTeacherEligibilityDialog(
+              eligibility, colony.profession[citizenIndex], colony);
+          return;
         }
       }
-      Colony::assignToBuilding(colony, citizenIndex, selectedJob);
-      _focusTarget = FocusTarget::SettlementBuilding;
+      if (selectedJob == 18 || Colony::canAssignToBuilding(colony, selectedJob)) {
+        for (int t = 0; t < 8; ++t) {
+          if (colony.tiles[t] == citizenIndex) {
+            colony.tiles[t] = -1;
+          }
+        }
+        Colony::assignToBuilding(colony, citizenIndex, selectedJob, gdLocal);
+        _focusTarget = FocusTarget::SettlementBuilding;
+      }
     }
     _selectedCitizenIndex = citizenIndex;
     _activeUnitType = ActiveUnitType::Citizen;

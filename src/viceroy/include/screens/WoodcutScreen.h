@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Screen.h"
+#include "colonize/MusicId.h"
 #include "rendering/WindowFrameRenderer.h"
 #include <string>
 #include <functional>
@@ -33,7 +34,11 @@ enum class WoodcutEvent {
  */
 class WoodcutScreen : public Screen {
 public:
-    WoodcutScreen(WoodcutEvent eventType, std::string customTitle = "", std::string customMessage = "", std::function<void()> onDismiss = nullptr);
+    WoodcutScreen(WoodcutEvent eventType,
+                  std::string customTitle = "",
+                  std::string customMessage = "",
+                  std::function<void()> onDismiss = nullptr,
+                  Colonize::MusicId musicOverride = Colonize::MusicId::None);
     
     void onEnter() override;
     ScreenResult handleEvent(const SDL_Event& event) override;
@@ -62,6 +67,7 @@ private:
     std::string _title;
     std::string _message;
     std::function<void()> _onDismiss;
+    Colonize::MusicId _musicOverride = Colonize::MusicId::None;
     bool _dismissed = false;
 };
 

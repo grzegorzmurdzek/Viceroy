@@ -230,6 +230,7 @@ AdvisorType getAdvisorTypeForDialog(const std::string &dialogName) {
         {"TOWNHALL", AdvisorType::Colony},
         {"SCHOOL1", AdvisorType::Colony},
         {"COLLEGE2", AdvisorType::Colony},
+        {"TRAINFAIL", AdvisorType::Colony},
         {"TUTORIAL4", AdvisorType::Colony},
         {"TUTORIAL8", AdvisorType::Colony},
         {"TUTORIAL12", AdvisorType::Colony},

@@ -520,7 +520,7 @@ struct SaveGameHeader {
     uint8_t difficulty;               // Difficulty enum
     uint8_t kingWifeOrIndepCentury;   // Pre-Rev: King's wife # (@KINGWIFE); Post-Rev: indepYear / 100
     uint8_t kingWarOrIndepYearMod100; // Pre-Rev: King's European war country (1..8); Post-Rev: indepYear % 100
-    int8_t foundingFather[NUM_FOUNDING_FATHERS];  // Nation that has each father (-1 = none)
+    int8_t foundingFather[NUM_FOUNDING_FATHERS];  // First nation to elect each father (-1 = none); authoritative per-nation ownership is in NationData::foundingFatherBitmap
     uint16_t gameActive;              // Main loop active session flag
     uint16_t endOfTurnPending;        // End-of-turn confirmation state flag
     uint16_t humanTurnFlag;           // Human turn state flag
@@ -1016,7 +1016,7 @@ struct NationData {
     uint8_t recruit[3];               // 3 colonists available for recruitment
     uint8_t taxIncreaseCount;         // Number of @KINGTAX events (scales kiss-the-ring bribe)
     uint8_t recruitCount;             // Penalty: 120 + (count * 20), max 180
-    uint8_t foundingFatherBitmap[5];  // 40-bit fast bitmask mirror of SaveGameHeader::foundingFather[25]
+    uint8_t foundingFatherBitmap[5];  // Authoritative per-nation 40-bit bitmask of elected Founding Fathers (VICEROY.EXE:0x0bac4 / 0x3b730)
     uint16_t libertyBellsTotal;
     uint16_t libertyBellsLastTurn;
     uint8_t unk3[2];                  // Unverified offsets 16..17

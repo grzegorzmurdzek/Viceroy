@@ -19,6 +19,7 @@
 #include "screens/MainMenuScreen.h"
 #include "screens/OpeningCinematicScreen.h"
 #include "screens/ClosingCelebrationScreen.h"
+#include "screens/KingThroneScreen.h"
 #include "screens/ScoreScreen.h"
 #include "screens/WoodcutScreen.h"
 #include "game/CongressSystem.h"
@@ -481,9 +482,15 @@ void test_woodcut_event_engine() {
   frenchUnit.y = 30;
   state.addUnit(frenchUnit);
 
-  auto optEuroWc = TurnSystem::checkMapExploreMilestones(state, 29, 30, true);
-  assert(optEuroWc.has_value());
-  assert(*optEuroWc == WoodcutEvent::MeetingFellowEuropeans);
+  auto euroContact = TurnSystem::checkMapExploreMilestonesWithContacts(state, 29, 30, true);
+  assert(euroContact.woodcut.has_value());
+  assert(*euroContact.woodcut == WoodcutEvent::MeetingFellowEuropeans);
+  assert(euroContact.metEuropeanNation == 1);
+  assert(Colonize::getNationalAnthem(0) == Colonize::MusicId::EnglishNationalAnthem);
+  assert(Colonize::getNationalAnthem(1) == Colonize::MusicId::FrenchAnthem);
+  assert(Colonize::getNationalAnthem(2) == Colonize::MusicId::SpanishAnthem);
+  assert(Colonize::getNationalAnthem(3) == Colonize::MusicId::DutchAnthem);
+  assert(Colonize::getNationalAnthem(4) == Colonize::MusicId::None);
   assert(state.getHeader().events.meetingFellowEuropeans == 1);
 
   std::cout << "[PASS] test_woodcut_event_engine" << std::endl;
@@ -3908,11 +3915,11 @@ void test_section2_audio_and_music_fixes() {
   screenManager.setAssetsPath(assetsDir);
 
   if (audioReady) {
-    // 2. MainMenuScreen plays Tenochtitlan on enter & resumes it after OpeningCinematicScreen
+    // 2. MainMenuScreen plays Natives (0x33, VICEROY.EXE:0x75378) on enter & resumes it after OpeningCinematicScreen
     screenManager.pushScreen(std::make_unique<MainMenuScreen>());
     screenManager.applyPendingTransitions();
     assert(soundManager.isMusicPlaying());
-    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::Tenochtitlan);
+    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::Natives);
 
     screenManager.pushScreen(std::make_unique<OpeningCinematicScreen>());
     screenManager.applyPendingTransitions();
@@ -3922,7 +3929,7 @@ void test_section2_audio_and_music_fixes() {
     screenManager.popScreen();
     screenManager.applyPendingTransitions();
     assert(soundManager.isMusicPlaying());
-    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::Tenochtitlan);
+    assert(soundManager.getCurrentMusicTrack() == Colonize::MusicId::Natives);
 
     // 3. Rapid track switches enforce single active song and clean stop
     soundManager.playMusic(Colonize::MusicId::BirdSong, true);
@@ -4905,6 +4912,27 @@ void test_code_review_regressions() {
       sm.handleEvent(enterEv);
       sm.applyPendingTransitions();
       assert(rawGsWin->getActiveDialog() == nullptr);
+      assert(dynamic_cast<KingThroneScreen *>(sm.getCurrentScreen()) != nullptr);
+
+      // Verify KingThroneScreen asset resolution for all 3 DOS scenes
+      assert(KingThroneScreen::getBackgroundPikFilename(KingThroneScene::NewGameAudience) == "KINGLSS1.PIK");
+      assert(KingThroneScreen::getBackgroundPikFilename(KingThroneScene::KingLose) == "KINGLSS1.PIK");
+      assert(KingThroneScreen::getBackgroundPikFilename(KingThroneScene::KingWin) == "KINGLSS2.PIK");
+      assert(KingThroneScreen::getNationBannerFilename(KingThroneScene::NewGameAudience, Colonize::Nation::English) == "ENGLND1.SS");
+      assert(KingThroneScreen::getNationBannerFilename(KingThroneScene::KingWin, Colonize::Nation::Dutch) == "DUTCH2.SS");
+      assert(KingThroneScreen::getKingSpriteFilename(KingThroneScene::NewGameAudience) == "KING1.SS");
+      assert(KingThroneScreen::getKingSpriteFilename(KingThroneScene::KingLose) == "KINGLOSE.SS");
+      assert(KingThroneScreen::getKingSpriteFilename(KingThroneScene::KingWin) == "KINGWIN.SS");
+      assert(KingThroneScreen::getDialogEntryName(KingThroneScene::NewGameAudience, Colonize::Nation::English) == "VICEROY");
+      assert(KingThroneScreen::getDialogEntryName(KingThroneScene::NewGameAudience, Colonize::Nation::Dutch) == "VICEROY2");
+      assert(KingThroneScreen::getDialogEntryName(KingThroneScene::KingLose, Colonize::Nation::French) == "KINGLOSE");
+      assert(KingThroneScreen::getDialogEntryName(KingThroneScene::KingWin, Colonize::Nation::Spanish) == "KINGWIN");
+
+      // Dismiss KingThroneScreen (complete fade-in, press Enter, complete fade-out) -> ClosingCelebrationScreen
+      sm.update(0.5f);
+      sm.handleEvent(enterEv);
+      sm.update(0.5f);
+      sm.applyPendingTransitions();
       assert(dynamic_cast<ClosingCelebrationScreen *>(sm.getCurrentScreen()) != nullptr);
     }
     {

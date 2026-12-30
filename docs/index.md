@@ -31,7 +31,7 @@ All development on Viceroy must adhere to three core principles:
 | [game-state.md](game-state.md) | Game Engine | Runtime `GameState` architecture, mirroring binary save files (`SaveGame.h`) for runtime state manipulation. |
 | [game-data-reference.md](game-data-reference.md) | Game Data | Reference for nations, leaders, terrain yields, resources, professions, units, buildings, and Founding Fathers from `GAME.TXT` / `NAMES.TXT`. |
 | [gsound-driver-architecture.md](gsound-driver-architecture.md) | Audio | Ken Lagace's `GSOUND.COL` MIDI driver internals, MZ header layout, sequence bytecode opcodes, and SMF Type 1 conversion. |
-| [music-tracks-reference.md](music-tracks-reference.md) | Audio | Catalog of all 38 soundtrack pieces, national anthems, cinematics, and event fanfares with IDs and byte offsets. |
+| [music-tracks-reference.md](music-tracks-reference.md) | Audio | Catalog of all 37 soundtrack pieces, national anthems, cinematics, and event fanfares with IDs and byte offsets. |
 | [sound-effects-reference.md](sound-effects-reference.md) | Audio | `COLDIG.BIN` digitized audio format, reverse-engineered driver architecture, and sound effect ID mapping. |
 | [terrain-rendering-spec.md](terrain-rendering-spec.md) | Graphics | Map rendering pipeline, 16-state bitmask autotiling, shoreline transitions, dither blending, and layer ordering. |
 | [PHYS0-sprites.md](PHYS0-sprites.md) | Graphics | Index and layout of the 154 physical terrain feature sprites, resources, hills, mountains, and overlays in `PHYS0.SS`. |

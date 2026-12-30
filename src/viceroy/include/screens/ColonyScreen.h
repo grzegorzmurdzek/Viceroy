@@ -2,6 +2,7 @@
 
 #include "Screen.h"
 #include "GameState.h"
+#include "models/Colony.h"
 #include "widgets/TerrainBlender.h"
 #include "widgets/colony/ColonyTopBarWidget.h"
 #include "widgets/colony/ColonyLotWidget.h"
@@ -270,6 +271,8 @@ private:
     bool isBarrierAt(int vx, int vy, const BuildingLayout& layout) const;
     void promptAbandonColonyDialog(int citizenIdx, int optionIndex = 1, int pioneerTools = 100);
     void promptKeepStockadeDialog();
+    void promptTeacherEligibilityDialog(Colony::TeacherEligibility reason, uint8_t profession,
+                                        const Colonize::ColonyData& col);
     void openInColonyProfessionDialog(int citizenIndex, int outsideUnitIndex, int page);
     std::string getOutsideUnitRoleName(uint8_t unitType) const;
     void handleWarehouseBinCitizenInteraction(int bin, int citizenIdx);

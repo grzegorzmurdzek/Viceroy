@@ -497,8 +497,8 @@ std::string SidePanelWidget::formatColonistProfession(const Colonize::UnitData& 
         "Expert Fisherman", "Master Distiller", "Master Tobacconist", "Master Weaver",
         "Master Fur Trader", "Master Carpenter", "Master Blacksmith", "Master Gunsmith",
         "Firebrand Preacher", "Elder Statesman", "Expert Teacher", "Free Colonist",
-        "Hardy Pioneer", "Veteran Soldier", "Jesuit Missionary", "Seasoned Scout",
-        "Veteran Dragoon", "Indentured Servant", "Petty Criminal", "Indian Convert"
+        "Hardy Pioneer", "Veteran Soldier", "Seasoned Scout", "Veteran Dragoon",
+        "Jesuit Missionary", "Indentured Servant", "Petty Criminal", "Indian Convert"
     };
     if (prof < 28) {
         return kJobs[prof];
@@ -552,7 +552,9 @@ std::string SidePanelWidget::getUnitDisplayName(const Colonize::UnitData& unit, 
     }
 
     if (type == static_cast<uint8_t>(Colonize::UnitType::Soldier)) {
-        return (prof == 21) ? (veteranStr + " " + typeName) : typeName;
+        const bool isVet = (prof == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
+                            prof == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon));
+        return isVet ? (veteranStr + " " + typeName) : typeName;
     }
     if (type == static_cast<uint8_t>(Colonize::UnitType::Pioneer)) {
         if (prof == 20 && gameData && 20 < gameData->getProfessions().size()) {
@@ -861,16 +863,20 @@ std::vector<std::string> SidePanelWidget::getTerrainResourceStrings(int tileX, i
     const uint8_t l1 = state.getTile(1, tileX, tileY).full;
     const uint8_t l2 = state.getTile(2, tileX, tileY).full;
     const uint8_t forestBits = l0 & Colonize::TerrainFeature::ForestMask;
-    const bool isWater = (forestBits == Colonize::TerrainFeature::Sea);
-    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
+    const bool isArctic = Colonize::isArcticTile(l0);
+    const bool isWater = Colonize::isWaterTile(l0);
+    const bool isMountain = !isArctic && !isWater && (l0 & 0xA0) == 0xA0;
+    const bool isHill = !isArctic && !isWater && (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+    const bool isForest = !isArctic && !isWater && !isMountain && !isHill &&
+                          (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isDepleted = (l1 & 0x04) != 0;
 
     const uint8_t offsetByte = state.getTail().getMapFeatureSeed();
     const int prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8;
     const int lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7;
 
-    // 1. Lost City Rumors
-    if (!isWater) {
+    // 1. Lost City Rumors (only on non-arctic land; matches VICEROY.EXE FUN_1373_0540)
+    if (!isWater && !isArctic) {
         static const int rumorPatterns[4][4] = {
             {2, 19, 96, 113}, {36, 53, 70, 87}, {10, 27, 104, 121}, {44, 61, 78, 95}
         };
@@ -897,7 +903,11 @@ std::vector<std::string> SidePanelWidget::getTerrainResourceStrings(int tileX, i
         }
     }
 
-    // 2. Prime Resources
+    if (isArctic) {
+        return resources;
+    }
+
+    // 2. Prime Resources (matches VICEROY.EXE FUN_1373_0458 & FUN_13d3_0006)
     static const int primePatterns[4][8] = {
         {0, 10, 17, 27, 34, 40, 51, 57},
         {4, 14, 21, 31, 38, 44, 55, 61},
@@ -940,10 +950,13 @@ std::vector<std::string> SidePanelWidget::getTerrainResourceStrings(int tileX, i
         }
         if (isPrime) {
             if (isWater) {
-                if (!isDepleted) {
+                if ((l0 & Colonize::TerrainFeature::TerrainTypeMask) != 2 && !isDepleted) {
                     bool nearLand = false;
                     for (int dy = -2; dy <= 2 && !nearLand; ++dy) {
                         for (int dx = -2; dx <= 2; ++dx) {
+                            if ((dx == 0 && dy == 0) || (std::abs(dx) == 2 && std::abs(dy) == 2)) {
+                                continue; // Match MS-DOS 20-tile coastal neighborhood (Map.cpp kDx20/kDy20)
+                            }
                             int nx = tileX + dx;
                             int ny = tileY + dy;
                             if (nx >= 1 && nx < state.getMapWidth() - 1 && ny >= 1 && ny < state.getMapHeight() - 1) {
@@ -962,12 +975,12 @@ std::vector<std::string> SidePanelWidget::getTerrainResourceStrings(int tileX, i
                 return resources;
             }
 
-            const bool isMountain = (l0 & 0xA0) == 0xA0;
-            const bool isHill = (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
             if (isMountain) {
                 resources.push_back(isDepleted ? getResStr(0, "Depleted Mine") : getResStr(12, "Silver Deposit"));
             } else if (isHill) {
-                resources.push_back(getResStr(13, "Ore Deposit"));
+                if (!isDepleted) {
+                    resources.push_back(getResStr(13, "Ore Deposit"));
+                }
             } else if (!isDepleted) {
                 const int baseType = l0 & 0x07;
                 switch (baseType) {
@@ -1543,11 +1556,10 @@ void SidePanelWidget::renderActiveUnitContext(SDL_Renderer* renderer, AssetManag
         const std::string profStr = formatColonistProfession(unit, gameData);
         drawPanelText(renderer, tinyFont, profStr, layout, kContentLeftPad, curLocalY, greenCol);
         curLocalY += 7;
-    } else if ((unit.type == static_cast<uint8_t>(Colonize::UnitType::Soldier) &&
-                unit.profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier)) ||
-               (unit.type == static_cast<uint8_t>(Colonize::UnitType::Dragoon) &&
-                (unit.profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
-                 unit.profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)))) {
+    } else if ((unit.type == static_cast<uint8_t>(Colonize::UnitType::Soldier) ||
+                unit.type == static_cast<uint8_t>(Colonize::UnitType::Dragoon)) &&
+               (unit.profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
+                unit.profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon))) {
         std::string veteranStr = "Veteran";
         if (labelManager) {
             std::string v = labelManager->getLabel("MISC", 65);
@@ -1706,7 +1718,8 @@ void SidePanelWidget::renderTileUnitList(SDL_Renderer* renderer, AssetManager* a
             continue;
         }
 
-        const bool isPlayerUnit = (humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation));
+        const bool isPlayerUnit = (humanNation >= 0 && u.owner == static_cast<uint8_t>(humanNation) &&
+                                   !UnitActionSystem::isREFUnit(*_gameState, u));
         std::vector<std::string> oLines;
         int extraHeight = 0;
         if (isPlayerUnit) {

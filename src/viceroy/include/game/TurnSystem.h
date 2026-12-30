@@ -104,6 +104,7 @@ struct TurnAlert {
 struct NativeContactResult {
     std::optional<WoodcutEvent> woodcut;
     std::vector<int> newlyMetTribes; ///< Normalized tribe indices (0..7) whose met bit 0x20 transitioned 0 -> 1.
+    int metEuropeanNation = -1;      ///< European nation (0..3) that triggered MeetingFellowEuropeans woodcut.
 };
 
 struct TurnExecutionResult {

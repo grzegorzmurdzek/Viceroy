@@ -97,7 +97,10 @@ struct CombatResult {
     bool capturedColony = false;
     bool burnedColony = false;
     bool raidedColony = false;
+    bool damagedVillage = false;
     bool destroyedVillage = false;
+    bool destroyedTribalCapital = false;
+    int bowedTribeIndex = -1;
     int treasureSpawnGold = 0;
 
     // Cargo seizure details (Story 6.4 & @PICKACARGO)
@@ -147,7 +150,38 @@ struct MercenaryPackage {
     int veteranDragoons = 1;
     int veteranSoldiers = 1;
     int artillery = 1;
+    uint8_t offeringNation = 0; // Offering European King's nation (0..3, DOS [0x538e])
     std::string description;
+
+    int totalUnitCount() const {
+        return (veteranDragoons > 0 ? veteranDragoons : 0) +
+               (veteranSoldiers > 0 ? veteranSoldiers : 0) +
+               (artillery > 0 ? artillery : 0);
+    }
+};
+
+/**
+ * Resolved coastal colony and adjacent sea tile for mercenary delivery
+ * (MS-DOS VICEROY.EXE:0x3D30E..0x3D52A).
+ */
+struct MercenaryDeliveryTarget {
+    int colonyIndex = -1;
+    int colonyX = -1;
+    int colonyY = -1;
+    int shipX = -1;
+    int shipY = -1;
+    int departX = -1;
+    int departY = -1;
+    std::string colonyName;
+};
+
+/**
+ * Output of a completed mercenary purchase, used by UI screens to animate
+ * the temporary transport ship arrival, landfall disembarkation, and departure.
+ */
+struct MercenaryDeliveryResult {
+    MercenaryDeliveryTarget target;
+    std::vector<int> spawnedUnitIndices;
 };
 
 /**
@@ -187,7 +221,8 @@ public:
         GameState& state,
         const Colonize::GameData& gameData,
         int toX, int toY,
-        int attackingUnitIndex = -1
+        int attackingUnitIndex = -1,
+        bool allowPaulRevereMuster = true
     );
 
     // =========================================================================
@@ -313,13 +348,23 @@ public:
     // 7. Mercenary Forces System (Story 6.5)
     // =========================================================================
 
+    static std::optional<MercenaryDeliveryTarget> findMercenaryDeliveryTarget(
+        const GameState& state,
+        uint8_t nation,
+        std::optional<uint32_t> rngSeed = std::nullopt
+    );
     static bool isEligibleForMercenaries(const GameState& state, uint8_t nation);
-    static MercenaryPackage getMercenaryOffer(const GameState& state, uint8_t nation);
+    static MercenaryPackage getMercenaryOffer(
+        const GameState& state,
+        uint8_t nation,
+        const Colonize::GameData* gameData = nullptr
+    );
     static bool executeMercenaryPurchase(
         GameState& state,
         const Colonize::GameData& gameData,
         uint8_t nation,
-        const MercenaryPackage& pkg
+        const MercenaryPackage& pkg,
+        MercenaryDeliveryResult* outResult = nullptr
     );
 };
 

@@ -747,17 +747,57 @@ int8_t GameState::getFoundingFatherOwner(Colonize::FoundingFatherId father) cons
     return getFoundingFatherOwner(static_cast<int>(father));
 }
 
+bool GameState::hasFoundingFather(uint8_t nation, int fatherIndex) const {
+    if (nation >= Colonize::NUM_NATIONS ||
+        fatherIndex < 0 || fatherIndex >= Colonize::NUM_FOUNDING_FATHERS) {
+        return false;
+    }
+    return _nations[nation].hasFoundingFatherBit(fatherIndex);
+}
+
 bool GameState::hasFoundingFather(uint8_t nation, Colonize::FoundingFatherId father) const {
-    return getFoundingFatherOwner(father) == static_cast<int8_t>(nation);
+    return hasFoundingFather(nation, static_cast<int>(father));
+}
+
+void GameState::setNationFoundingFather(uint8_t nation, int fatherIndex, bool owned) {
+    if (nation >= Colonize::NUM_NATIONS ||
+        fatherIndex < 0 || fatherIndex >= Colonize::NUM_FOUNDING_FATHERS) {
+        return;
+    }
+    _nations[nation].setFoundingFatherBit(fatherIndex, owned);
+    // Match VICEROY.EXE:0x3bab6..0x3bac7: SaveGameHeader::foundingFather[25]
+    // records only the first nation to elect a father and never overwrites it.
+    if (owned) {
+        if (_header.foundingFather[fatherIndex] < 0) {
+            _header.foundingFather[fatherIndex] = static_cast<int8_t>(nation);
+        }
+    } else if (_header.foundingFather[fatherIndex] == static_cast<int8_t>(nation)) {
+        int8_t nextClaimer = -1;
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            if (_nations[n].hasFoundingFatherBit(fatherIndex)) {
+                nextClaimer = static_cast<int8_t>(n);
+                break;
+            }
+        }
+        _header.foundingFather[fatherIndex] = nextClaimer;
+    }
+}
+
+void GameState::setNationFoundingFather(uint8_t nation, Colonize::FoundingFatherId father, bool owned) {
+    setNationFoundingFather(nation, static_cast<int>(father), owned);
 }
 
 void GameState::setFoundingFatherOwner(int fatherIndex, int8_t nationIndex) {
     if (fatherIndex < 0 || fatherIndex >= Colonize::NUM_FOUNDING_FATHERS) {
         return;
     }
-    _header.foundingFather[fatherIndex] = nationIndex;
-    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
-        _nations[n].setFoundingFatherBit(fatherIndex, n == static_cast<int>(nationIndex));
+    if (nationIndex >= 0 && nationIndex < Colonize::NUM_NATIONS) {
+        setNationFoundingFather(static_cast<uint8_t>(nationIndex), fatherIndex, true);
+    } else {
+        _header.foundingFather[fatherIndex] = -1;
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            _nations[n].setFoundingFatherBit(fatherIndex, false);
+        }
     }
 }
 
@@ -1321,7 +1361,7 @@ int GameState::calculateFinalScore(Colonize::Nation nation, const Colonize::Game
     // 3. Continental Congress: +5 per Founding Father
     int fatherCount = 0;
     for (int i = 0; i < Colonize::NUM_FOUNDING_FATHERS; ++i) {
-        if (getFoundingFatherOwner(i) == natIdx) {
+        if (hasFoundingFather(static_cast<uint8_t>(natIdx), i)) {
             fatherCount++;
         }
     }

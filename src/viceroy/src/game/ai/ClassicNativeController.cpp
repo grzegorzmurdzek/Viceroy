@@ -61,7 +61,9 @@ void setSavTribeFlagBit(Colonize::IndianRelationsData *rel, uint8_t bit) {
 
 void emitNativeMoveEvent(AIContext &ctx, const Colonize::UnitData &snapshot,
                          int unitIndex, int fromX, int fromY, int toX,
-                         int toY, bool isCombat) {
+                         int toY, bool isCombat,
+                         const CombatOdds *combatOdds = nullptr,
+                         const Colonize::UnitData *defenderSnapshot = nullptr) {
   AIMoveEvent ev;
   ev.owner = snapshot.owner;
   ev.unitIndex = unitIndex;
@@ -72,9 +74,26 @@ void emitNativeMoveEvent(AIContext &ctx, const Colonize::UnitData &snapshot,
   ev.aiOrder = snapshot.order;
   ev.unitSnapshot = snapshot;
   ev.isCombat = isCombat;
-  ev.visibleToHuman = AITurnManager::isForeignMoveVisibleToPlayer(
-      ctx.state, snapshot.owner, fromX, fromY, toX, toY, isCombat,
-      ctx.cheatMapRevealed);
+  if (combatOdds) {
+    ev.combatOdds = *combatOdds;
+    const int humanNation = ctx.state.getHumanPlayerIndex();
+    if (humanNation >= 0 && humanNation < Colonize::NUM_NATIONS &&
+        static_cast<int>(combatOdds->defenderOwner) == humanNation) {
+      const bool defenderIsREF =
+          (defenderSnapshot != nullptr) &&
+          UnitActionSystem::isREFUnit(ctx.state, *defenderSnapshot);
+      ev.involvesHumanDefender = !defenderIsREF;
+    }
+  }
+  if (defenderSnapshot) {
+    ev.defenderSnapshot = *defenderSnapshot;
+    ev.hasDefenderSnapshot = true;
+  }
+  ev.visibleToHuman =
+      ev.involvesHumanDefender ||
+      AITurnManager::isForeignMoveVisibleToPlayer(
+          ctx.state, snapshot.owner, fromX, fromY, toX, toY, isCombat,
+          ctx.cheatMapRevealed);
   ctx.report.visibleMoves.push_back(ev);
   ctx.eventSink.onAIMove(ev);
 }
@@ -162,6 +181,14 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
       tribeAI.joinedTories = true;
     if ((rel->aiFlags & Colonize::kIndianAiFlagExtinct) != 0)
       tribeAI.extinctNotified = true;
+    const int humanInit = ctx.state.getHumanPlayerIndex();
+    if (humanInit >= 0 && humanInit < Colonize::NUM_NATIONS &&
+        ctx.state.hasFoundingFather(static_cast<uint8_t>(humanInit),
+                                    Colonize::FoundingFatherId::Pocahontas) &&
+        (rel->aiFlags & Colonize::kIndianAiFlagGrudge) == 0 &&
+        rel->aggr[humanInit].aggr == 0) {
+      tribeAI.hasGrudge[humanInit] = false;
+    }
   }
 
   int activeVillages = 0;
@@ -266,7 +293,12 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
         continue;
       }
 
+      const bool hasPocahontas = ctx.state.hasFoundingFather(
+          static_cast<uint8_t>(n), Colonize::FoundingFatherId::Pocahontas);
       int adjusted = static_cast<int>(v.getAlarm(n));
+      if (adjusted == 0 && (!rel || rel->aggr[n].aggr == 0)) {
+        tribeAI.burnWarned[n] = false;
+      }
       if (threatNation == n && threatVal > 0) {
         adjusted += personality.adjustAlarmDelta(std::min(threatVal, 4), L);
       }
@@ -278,8 +310,12 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
           int dist = NativeSystem::octagonalDistance(v.x, v.y, col.x, col.y);
           if (dist <=
               NativeSystem::getClaimRadius(static_cast<uint8_t>(L)) + 1) {
-            adjusted +=
+            int encroachDelta =
                 personality.adjustAlarmDelta(prof.borderEncroachmentAlarm, L);
+            if (hasPocahontas) {
+              encroachDelta /= 2;
+            }
+            adjusted += encroachDelta;
           }
         }
       }
@@ -291,8 +327,7 @@ void ClassicNativeController::updateTribalVillagesAndAlarm(
 
       // Passive turn alarm decay (enhanced with Pocahontas)
       int decay = prof.alarmDecayPerTurn;
-      if (ctx.state.hasFoundingFather(static_cast<uint8_t>(n),
-                                      Colonize::FoundingFatherId::Pocahontas)) {
+      if (hasPocahontas) {
         decay *= 2;
       }
       adjusted = std::clamp(adjusted - decay, 0, 100);
@@ -564,6 +599,9 @@ void ClassicNativeController::executeTribalBraves(
         continue;
       if (ctx.state.getColonyAt(u.x, u.y) != nullptr)
         continue;
+      if (MovementSystem::isWaterTile(ctx.state, u.x, u.y) ||
+          MovementSystem::getCarrierUnitIndex(ctx.state, ctx.gameData, ui) >= 0)
+        continue;
       TribalAttitude att = NativeSystem::getAttitude(
           ctx.state, static_cast<uint8_t>(4 + tribeId), u.owner);
       const int localAlarm =
@@ -634,17 +672,27 @@ void ClassicNativeController::executeTribalBraves(
           const Colonize::UnitData curSnap = cur;
           const int ex = enemy.x;
           const int ey = enemy.y;
-          auto odds = CombatSystem::calculateCombatOdds(ctx.state, ctx.gameData,
-                                                        static_cast<int>(i),
-                                                        hostileUnitIdx, -1, -1);
-          const bool attackerWins =
-              (ctx.rng.nextDouble() < odds.attackerWinProbability);
-          auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds,
-                                                  attackerWins);
-          ++ctx.report.battlesInitiated;
-          emitNativeMoveEvent(ctx, curSnap, static_cast<int>(i), curSnap.x,
-                              curSnap.y, ex, ey, true);
-          removedAtOrBeforeCount += cres.removedAtOrBeforeAttacker;
+          const int colIdx = ctx.state.getColonyIndexAt(ex, ey);
+          const int defIdx = CombatSystem::findStrongestDefender(
+              ctx.state, ctx.gameData, ex, ey, static_cast<int>(i));
+          if (defIdx >= 0 || colIdx >= 0) {
+            const Colonize::UnitData *defUnitPtr =
+                (defIdx >= 0) ? ctx.state.getUnit(defIdx) : nullptr;
+            const Colonize::UnitData defSnap =
+                defUnitPtr ? *defUnitPtr : Colonize::UnitData{};
+            auto odds = CombatSystem::calculateCombatOdds(ctx.state, ctx.gameData,
+                                                          static_cast<int>(i),
+                                                          defIdx, colIdx, -1);
+            const bool attackerWins =
+                (ctx.rng.nextDouble() < odds.attackerWinProbability);
+            auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds,
+                                                    attackerWins);
+            ++ctx.report.battlesInitiated;
+            emitNativeMoveEvent(ctx, curSnap, static_cast<int>(i), curSnap.x,
+                                curSnap.y, ex, ey, true, &odds,
+                                defUnitPtr ? &defSnap : nullptr);
+            removedAtOrBeforeCount += cres.removedAtOrBeforeAttacker;
+          }
           break;
         }
       }
@@ -850,8 +898,30 @@ void ClassicNativeController::executeSurpriseColonyRaid(
   const std::string colName = col->name;
 
   ++ctx.report.raidsExecuted;
+
+  const int maxBraveMoves =
+      MovementSystem::getMaxSubPoints(ctx.gameData, brave->type);
+
+  int defIdx = CombatSystem::findStrongestDefender(ctx.state, ctx.gameData,
+                                                   col->x, col->y, braveIdx);
+  std::optional<CombatOdds> raidOdds;
+  const Colonize::UnitData *defUnitPtr =
+      (defIdx >= 0) ? ctx.state.getUnit(defIdx) : nullptr;
+  const Colonize::UnitData defSnap =
+      defUnitPtr ? *defUnitPtr : Colonize::UnitData{};
+  if (defIdx >= 0) {
+    raidOdds = CombatSystem::calculateCombatOdds(
+        ctx.state, ctx.gameData, braveIdx, defIdx, colonyIdx, -1);
+  }
+  // Consume the brave's remaining movement AFTER odds calculation so the raid
+  // does not suffer a bogus -100% Fatigue penalty (re-fetch pointer in case
+  // findStrongestDefender reallocated units via Paul Revere).
+  if (auto *braveAfterDef = ctx.state.getUnit(braveIdx)) {
+    braveAfterDef->moves = static_cast<uint8_t>(maxBraveMoves);
+  }
   emitNativeMoveEvent(ctx, braveSnap, braveIdx, braveX, braveY, colX, colY,
-                      true);
+                      true, raidOdds ? &(*raidOdds) : nullptr,
+                      defUnitPtr ? &defSnap : nullptr);
 
   // Emit ambush surprise warning if peaceful/ambush triggered
   if (personality.getProfile().enableAmbush &&
@@ -870,16 +940,9 @@ void ClassicNativeController::executeSurpriseColonyRaid(
     ctx.eventSink.onDiplomacyPrompt(surp);
   }
 
-  const int maxBraveMoves =
-      MovementSystem::getMaxSubPoints(ctx.gameData, brave->type);
-  brave->moves = static_cast<uint8_t>(maxBraveMoves);
-
-  int defIdx = CombatSystem::findStrongestDefender(ctx.state, ctx.gameData,
-                                                   col->x, col->y, braveIdx);
-  if (defIdx >= 0) {
+  if (defIdx >= 0 && raidOdds.has_value()) {
     const size_t beforeCount = ctx.state.getUnits().size();
-    auto odds = CombatSystem::calculateCombatOdds(
-        ctx.state, ctx.gameData, braveIdx, defIdx, colonyIdx, -1);
+    const auto &odds = *raidOdds;
     const bool attackerWins =
         (ctx.rng.nextDouble() < odds.attackerWinProbability);
     auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds,
@@ -957,7 +1020,8 @@ void ClassicNativeController::executeSurpriseColonyRaid(
       return;
     }
     if (CombatSystem::findStrongestDefender(ctx.state, ctx.gameData, col->x,
-                                            col->y, braveIdx) >= 0) {
+                                            col->y, braveIdx,
+                                            /*allowPaulRevereMuster=*/false) >= 0) {
       // Other garrison defenders remain; do not fall through to unguarded loot
       resetHomeVillageAlarmAfterRaid(ctx, tribeId, homeVillageIdx, braveX,
                                      braveY, targetNation);
@@ -1293,15 +1357,19 @@ void ClassicNativeController::evaluateGiftOrWarningInternal(
                     requested](int opt) {
       auto *c = state.getColonyAt(colX, colY);
       const bool accepted = (opt == 1 && c && c->stock[0] >= requested);
+      const bool hasPocahontas = state.hasFoundingFather(
+          static_cast<uint8_t>(targetNation),
+          Colonize::FoundingFatherId::Pocahontas);
+      const int16_t refusalDelta = hasPocahontas ? 5 : 10;
       if (accepted) {
         c->stock[0] -= static_cast<int16_t>(requested);
         tribeAI.alarmTowardNation[targetNation] =
             std::max(0, tribeAI.alarmTowardNation[targetNation] - 15);
       } else {
         tribeAI.alarmTowardNation[targetNation] =
-            std::min(100, tribeAI.alarmTowardNation[targetNation] + 10);
+            std::min(100, tribeAI.alarmTowardNation[targetNation] + refusalDelta);
       }
-      const int16_t delta = accepted ? -15 : 10;
+      const int16_t delta = accepted ? -15 : refusalDelta;
       for (auto &tv : state.getTribes()) {
         if (tv.population > 0 &&
             static_cast<int>(NativeSystem::getNormalizedNation(tv.nation)) ==

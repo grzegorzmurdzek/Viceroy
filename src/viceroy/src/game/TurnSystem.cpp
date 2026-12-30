@@ -612,42 +612,84 @@ TurnExecutionResult TurnSystem::advanceTurn(
 
         // B. Education Progression (Story 2.9)
         if (col.buildings.schoolhouse > 0) {
-            int schoolCap = Colony::getSchoolCapacity(col);
+            const int schoolCap = Colony::getSchoolCapacity(col);
+            bool hasAnyEligibleStudent = false;
+            for (int i = 0; i < col.population; ++i) {
+                if (Colony::isEligibleStudent(col.profession[i])) {
+                    hasAnyEligibleStudent = true;
+                    break;
+                }
+            }
+            bool emitTrainFail = false;
+
             for (int slot = 0; slot < schoolCap; ++slot) {
                 auto s = Colony::getSchoolSlot(col, slot);
-                if (s.teacherIdx >= col.population || col.occupation[s.teacherIdx] != 18) {
+                const bool teacherStillValid =
+                    (s.teacherIdx < col.population) &&
+                    (col.occupation[s.teacherIdx] == 18) &&
+                    Colony::canProfessionTeachInColony(col, col.profession[s.teacherIdx], &gameData);
+                if (!teacherStillValid) {
                     s.teacherIdx = 255;
+                    s.studentIdx = 255;
+                    s.turnsWorked = 0;
+                    s.turnsRequired = 0;
                     for (int i = 0; i < col.population; ++i) {
-                        if (col.occupation[i] == 18) {
+                        if (col.occupation[i] == 18 &&
+                            Colony::canProfessionTeachInColony(col, col.profession[i], &gameData)) {
                             bool paired = false;
                             for (int os = 0; os < schoolCap; ++os) {
-                                if (os != slot && Colony::getSchoolSlot(col, os).teacherIdx == i) { paired = true; break; }
+                                if (os != slot && Colony::getSchoolSlot(col, os).teacherIdx == i) {
+                                    paired = true;
+                                    break;
+                                }
                             }
-                            if (!paired) { s.teacherIdx = static_cast<uint8_t>(i); break; }
+                            if (!paired) {
+                                s.teacherIdx = static_cast<uint8_t>(i);
+                                break;
+                            }
                         }
                     }
                 }
                 if (s.teacherIdx < col.population) {
-                    if (s.studentIdx >= col.population || col.profession[s.studentIdx] == col.profession[s.teacherIdx]) {
+                    const bool studentStillValid =
+                        (s.studentIdx < col.population) &&
+                        (s.studentIdx != s.teacherIdx) &&
+                        Colony::isEligibleStudent(col.profession[s.studentIdx]);
+                    if (!studentStillValid) {
                         s.studentIdx = 255;
-                        int candidates[3] = {26, 25, 19};
+                        s.turnsWorked = 0;
+                        s.turnsRequired = 0;
+                        const int candidates[5] = {26, 25, 19, 28, 255};
                         for (int cand : candidates) {
                             for (int i = 0; i < col.population; ++i) {
                                 if (col.profession[i] == cand && i != s.teacherIdx) {
                                     bool studying = false;
                                     for (int os = 0; os < schoolCap; ++os) {
-                                        if (os != slot && Colony::getSchoolSlot(col, os).studentIdx == i) { studying = true; break; }
+                                        if (os != slot && Colony::getSchoolSlot(col, os).studentIdx == i) {
+                                            studying = true;
+                                            break;
+                                        }
                                     }
                                     if (!studying) {
                                         s.studentIdx = static_cast<uint8_t>(i);
                                         s.turnsWorked = 0;
-                                        s.turnsRequired = static_cast<uint8_t>(Colony::getTurnsRequiredForEducation(col.profession[i], col.profession[s.teacherIdx], &gameData));
+                                        s.turnsRequired = static_cast<uint8_t>(
+                                            Colony::getTurnsRequiredForEducation(
+                                                col.profession[i], col.profession[s.teacherIdx], &gameData));
                                         break;
                                     }
                                 }
                             }
                             if (s.studentIdx < col.population) break;
                         }
+                    } else if (s.turnsRequired == 0) {
+                        s.turnsRequired = static_cast<uint8_t>(
+                            Colony::getTurnsRequiredForEducation(
+                                col.profession[s.studentIdx], col.profession[s.teacherIdx], &gameData));
+                    }
+
+                    if (s.studentIdx >= col.population && !hasAnyEligibleStudent) {
+                        emitTrainFail = true;
                     }
                 }
                 if (s.teacherIdx < col.population && s.studentIdx < col.population) {
@@ -656,7 +698,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         uint8_t oldProf = col.profession[s.studentIdx];
                         if (oldProf == 26) {
                             col.profession[s.studentIdx] = 25; // Criminal -> Indentured
-                            if (isHumanColony) {
+                            if (isHumanColony && state.isReportWhenColonistsTrainedEnabled()) {
                                 TurnAlert alert;
                                 alert.kind = TurnAlertKind::ColonistEducated;
                                 alert.dialogName = "TRAINCRIMINAL";
@@ -697,9 +739,24 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         }
                         s.studentIdx = 255;
                         s.turnsWorked = 0;
+                        s.turnsRequired = 0;
                     }
                 }
                 Colony::setSchoolSlot(col, slot, s);
+            }
+            // Clear any slots beyond current school capacity (e.g., after building downgrade)
+            for (int slot = schoolCap; slot < 3; ++slot) {
+                Colony::setSchoolSlot(col, slot, Colony::SchoolSlot{});
+            }
+            if (emitTrainFail && isHumanColony && state.isReportWhenColonistsTrainedEnabled()) {
+                TurnAlert alert;
+                alert.kind = TurnAlertKind::ColonistEducated;
+                alert.dialogName = "TRAINFAIL";
+                alert.placeholderString0 = std::string(col.name);
+                alert.colonyIndex = static_cast<int>(cIdx);
+                alert.tileX = col.x;
+                alert.tileY = col.y;
+                result.alerts.push_back(alert);
             }
         }
 
@@ -760,11 +817,14 @@ TurnExecutionResult TurnSystem::advanceTurn(
                 for (int s = 0; s < 3; ++s) {
                     if (col.schoolSlots[s].teacherIdx == removedIdx) {
                         col.schoolSlots[s].teacherIdx = 255;
+                        col.schoolSlots[s].studentIdx = 255;
                         col.schoolSlots[s].turnsWorked = 0;
+                        col.schoolSlots[s].turnsRequired = 0;
                     }
                     if (col.schoolSlots[s].studentIdx == removedIdx) {
                         col.schoolSlots[s].studentIdx = 255;
                         col.schoolSlots[s].turnsWorked = 0;
+                        col.schoolSlots[s].turnsRequired = 0;
                     }
                 }
                 if (isHumanColony && state.isReportFoodShortagesEnabled()) {
@@ -1499,13 +1559,8 @@ TurnExecutionResult TurnSystem::advanceTurn(
             }
             int refUnitsOnMap = 0;
             for (const auto& u : state.getUnits()) {
-                if (u.type != 0xFF) {
-                    if (u.type == static_cast<uint8_t>(Colonize::UnitType::ToryRegular) ||
-                        u.type == static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) ||
-                        ((u.type == static_cast<uint8_t>(Colonize::UnitType::Artillery) ||
-                          u.type == static_cast<uint8_t>(Colonize::UnitType::ManOWar)) && u.royalFlags != 0)) {
-                        refUnitsOnMap++;
-                    }
+                if (u.type != 0xFF && UnitActionSystem::isREFUnit(state, u)) {
+                    refUnitsOnMap++;
                 }
             }
 
@@ -1580,10 +1635,17 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     int landedCavalry = 0;
                     int landedArtillery = 0;
 
+                    const int16_t refSlot = state.getHeader().kingRefNation;
+                    const uint8_t refOwner =
+                        (refSlot >= 0 && refSlot < Colonize::NUM_NATIONS &&
+                         state.getPlayerControl(refSlot) == Colonize::PlayerControl::Withdrawn)
+                            ? static_cast<uint8_t>(refSlot)
+                            : static_cast<uint8_t>(humanNation);
+
                     for (int m = 0; m < landMoW; ++m) {
                         Colonize::UnitData mow{};
                         mow.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
-                        mow.owner = humanNation;
+                        mow.owner = refOwner;
                         mow.royalFlags = 0xF;
                         mow.x = static_cast<uint16_t>(waterX);
                         mow.y = static_cast<uint16_t>(waterY);
@@ -1596,7 +1658,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         Colonize::UnitData reg{};
                         reg.type = static_cast<uint8_t>(Colonize::UnitType::ToryRegular);
                         reg.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
-                        reg.owner = humanNation;
+                        reg.owner = refOwner;
                         reg.royalFlags = 0xF;
                         reg.x = static_cast<uint16_t>(landX);
                         reg.y = static_cast<uint16_t>(landY);
@@ -1608,7 +1670,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                         Colonize::UnitData cav{};
                         cav.type = static_cast<uint8_t>(Colonize::UnitType::ToryCavalry);
                         cav.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
-                        cav.owner = humanNation;
+                        cav.owner = refOwner;
                         cav.royalFlags = 0xF;
                         cav.x = static_cast<uint16_t>(landX);
                         cav.y = static_cast<uint16_t>(landY);
@@ -1619,7 +1681,7 @@ TurnExecutionResult TurnSystem::advanceTurn(
                     for (int a = 0; a < landArtillery; ++a) {
                         Colonize::UnitData art{};
                         art.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
-                        art.owner = humanNation;
+                        art.owner = refOwner;
                         art.royalFlags = 0xF;
                         art.x = static_cast<uint16_t>(landX);
                         art.y = static_cast<uint16_t>(landY);
@@ -1671,12 +1733,18 @@ TurnExecutionResult TurnSystem::advanceTurn(
                             }
                         }
 
+                        const int16_t refSlot = state.getHeader().kingRefNation;
+                        const uint8_t refOwner =
+                            (refSlot >= 0 && refSlot < Colonize::NUM_NATIONS &&
+                             state.getPlayerControl(refSlot) == Colonize::PlayerControl::Withdrawn)
+                                ? static_cast<uint8_t>(refSlot)
+                                : static_cast<uint8_t>(humanNation);
                         for (int u = 0; u < toryUnits; ++u) {
                             Colonize::UnitData militia{};
                             militia.type = (u == 0 && toryUnits >= 2) ?
                                 static_cast<uint8_t>(Colonize::UnitType::ToryCavalry) :
                                 static_cast<uint8_t>(Colonize::UnitType::ToryRegular);
-                            militia.owner = humanNation;
+                            militia.owner = refOwner;
                             militia.royalFlags = 0xF;
                             militia.x = static_cast<uint16_t>(landX);
                             militia.y = static_cast<uint16_t>(landY);
@@ -2086,26 +2154,32 @@ TurnExecutionResult TurnSystem::advanceTurn(
         }
     }
 
-    // 4.6.5. Mercenary Combined Arms Forces offer (Story 6.5)
-    // When human player has >= 5000 gold, King periodically offers trained mercenary forces
+    // 4.6.5. Mercenary Combined Arms Forces offer (Story 6.5, DOS VICEROY.EXE:0x3E2EC..0x3E611)
+    // When human player has >= 5000 gold and at least one eligible coastal colony,
+    // a friendly European monarch periodically offers trained mercenary forces.
     if (humanNation >= 0 && humanNation < Colonize::NUM_NATIONS) {
         if (state.getTurn() > 0 && (state.getTurn() % 20 == 10) &&
             CombatSystem::isEligibleForMercenaries(state, static_cast<uint8_t>(humanNation))) {
-            const auto pkg = CombatSystem::getMercenaryOffer(state, static_cast<uint8_t>(humanNation));
-            std::string kingCountry = "England";
-            std::string homePort = "London";
-            const auto* cInfo = gameData.getCountryByIndex(humanNation);
-            if (cInfo) {
-                kingCountry = cInfo->name;
-                homePort = cInfo->homePort;
+            const auto pkg = CombatSystem::getMercenaryOffer(state, static_cast<uint8_t>(humanNation), &gameData);
+            std::string offeringCountry;
+            std::string offeringNationality;
+            if (const auto* cInfo = gameData.getCountryByIndex(pkg.offeringNation)) {
+                offeringCountry = cInfo->name;
+                offeringNationality = cInfo->nationality;
+            }
+            if (offeringCountry.empty()) {
+                if (const auto* hInfo = gameData.getCountryByIndex(humanNation)) {
+                    offeringCountry = hInfo->name;
+                    offeringNationality = hInfo->nationality;
+                }
             }
 
             TurnAlert mercAlert;
             mercAlert.kind = TurnAlertKind::MercenaryOffer;
             mercAlert.dialogName = "MERCENARIES";
-            mercAlert.placeholderString0 = kingCountry;
+            mercAlert.placeholderString0 = offeringCountry;
             mercAlert.placeholderString1 = pkg.description;
-            mercAlert.placeholderString2 = homePort;
+            mercAlert.placeholderString2 = offeringNationality;
             mercAlert.placeholderNumber0 = pkg.goldCost;
             mercAlert.mercenaryPackage = pkg;
             result.alerts.push_back(mercAlert);
@@ -2325,10 +2399,22 @@ NativeContactResult TurnSystem::checkMapExploreMilestonesWithContacts(
     if (!state.getHeader().events.meetingFellowEuropeans) {
         const auto& units = state.getUnits();
         for (const auto& u : units) {
-            if (u.type != 0xFF && u.owner < 4 && u.owner != static_cast<uint8_t>(humanNation)) {
+            if (u.type != 0xFF && !u.isInEuropeOrTransit() &&
+                u.owner < 4 && u.owner != static_cast<uint8_t>(humanNation)) {
                 if (std::abs(u.x - revealedTileX) <= 1 && std::abs(u.y - revealedTileY) <= 1) {
                     state.getHeader().events.meetingFellowEuropeans = 1;
                     result.woodcut = WoodcutEvent::MeetingFellowEuropeans;
+                    result.metEuropeanNation = static_cast<int>(u.owner);
+                    return result;
+                }
+            }
+        }
+        for (const auto& col : state.getColonies()) {
+            if (col.nation < 4 && col.nation != static_cast<uint8_t>(humanNation)) {
+                if (std::abs(col.x - revealedTileX) <= 1 && std::abs(col.y - revealedTileY) <= 1) {
+                    state.getHeader().events.meetingFellowEuropeans = 1;
+                    result.woodcut = WoodcutEvent::MeetingFellowEuropeans;
+                    result.metEuropeanNation = static_cast<int>(col.nation);
                     return result;
                 }
             }

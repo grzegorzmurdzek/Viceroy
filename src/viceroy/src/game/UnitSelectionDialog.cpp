@@ -96,6 +96,7 @@ std::vector<int> getPlayerUnitsAtTile(const GameState& gameState, int humanNatio
     for (int i = 0; i < static_cast<int>(units.size()); ++i) {
         const auto& u = units[i];
         if (u.type != 0xFF && u.owner == static_cast<uint8_t>(humanNation) &&
+            !UnitActionSystem::isREFUnit(gameState, u) &&
             u.x == tileX && u.y == tileY) {
             result.push_back(i);
         }

@@ -444,6 +444,29 @@ void test_construction_and_rush_buy() {
     auto projects = Colony::getAvailableConstructionProjects(col, state, &gameData);
     assert(!projects.empty());
 
+    // Town Hall (9, 10, 11) and Capitol / Capitol Expansion (30, 31) must never be buildable
+    // (every colony starts with a Town Hall and L2/L3/Capitol are unused cut content)
+    {
+        Colonize::ColonyData maxCol = col;
+        maxCol.population = 16;
+        maxCol.buildings.townHall = 1;
+        auto containsProj = [](const std::vector<int>& list, int id) {
+            return std::find(list.begin(), list.end(), id) != list.end();
+        };
+        auto checkNoTownHallOrCapitol = [&](const Colonize::ColonyData& c) {
+            auto avail = Colony::getAvailableConstructionProjects(c, state, &gameData);
+            assert(!containsProj(avail, 9));
+            assert(!containsProj(avail, 10));
+            assert(!containsProj(avail, 11));
+            assert(!containsProj(avail, 30));
+            assert(!containsProj(avail, 31));
+        };
+        checkNoTownHallOrCapitol(col);    // pop 4, townHall = 0
+        checkNoTownHallOrCapitol(maxCol); // pop 16, townHall = 1
+        maxCol.buildings.townHall = 3;
+        checkNoTownHallOrCapitol(maxCol); // pop 16, townHall = 3
+    }
+
     // Project costs & names
     int cost = Colony::getProjectCost(0, &gameData);
     assert(cost == 64);
@@ -640,7 +663,9 @@ void test_founding_auto_assignment_and_barrier_removal() {
         }
     }
 
-    // 1. Auto-assignment of Master Carpenter (profession 13) to Carpenter's Shop (occupation 13)
+    // 1. Founding with Master Carpenter (profession 13) on plains:
+    // Authentic MS-DOS (VICEROY.EXE 0x2EC2A -> 05d9:2e74 -> 05d9:289a) assigns
+    // the founding citizen to the best outdoor tile first (pop == 1 < 3).
     Colonize::UnitData carpenterUnit{};
     carpenterUnit.x = 4;
     carpenterUnit.y = 4;
@@ -654,7 +679,12 @@ void test_founding_auto_assignment_and_barrier_removal() {
     assert(state->getColonies().size() == 1);
     const auto& cCol = state->getColonies()[colIdx];
     assert(cCol.population == 1);
-    assert(cCol.occupation[0] == 13); // Assigned to Carpenter's Shop
+    bool workedOutdoor = false;
+    for (int t = 0; t < 8; ++t) {
+        if (cCol.tiles[t] == 0) workedOutdoor = true;
+    }
+    assert(workedOutdoor);
+    assert(cCol.occupation[0] <= 8);
 
     // 2. Barrier removal restrictions:
     // With 1 colonist and stockade == 0: canRemoveColonistToBarrier is true (moving to barrier is allowed to prompt abandon)
@@ -3470,6 +3500,734 @@ void test_colony_hover_hints() {
     std::cout << "  -> Passed!" << std::endl;
 }
 
+static void test_abandon_colony_as_equipped_unit() {
+    std::cout << "Testing abandoning a 1-resident colony as Soldier / equipped unit..." << std::endl;
+    auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
+    auto dialogManager = loadDialogManager();
+
+    // 1. Full ColonyScreen dialog transition: Fence dialog -> Soldier -> ABANDON stays open -> Yes succeeds
+    {
+        auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                              Colonize::Nation::English, "Tester");
+        state->setGameData(gameData.get());
+
+        // Colony 0: dummy colony so trade route index shifting is also exercised
+        Colonize::ColonyData col0{};
+        std::snprintf(col0.name, sizeof(col0.name), "Jamestown");
+        col0.x = 8;
+        col0.y = 8;
+        col0.nation = static_cast<uint8_t>(Colonize::Nation::English);
+        col0.population = 1;
+        col0.occupation[0] = 17;
+        col0.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+        state->addColony(col0);
+
+        // Colony 1: New Amsterdam (1 resident, no stockade, 50 muskets)
+        Colonize::ColonyData col1{};
+        std::snprintf(col1.name, sizeof(col1.name), "New Amsterdam");
+        col1.x = 12;
+        col1.y = 14;
+        col1.nation = static_cast<uint8_t>(Colonize::Nation::English);
+        col1.population = 1;
+        col1.buildings.stockade = 0;
+        col1.occupation[0] = 17;
+        col1.profession[0] = static_cast<uint8_t>(Colonize::Profession::MasterCarpenter);
+        col1.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 50;
+        const int targetColIdx = state->addColony(col1);
+        assert(targetColIdx == 1);
+
+        // Colony 2: another colony after targetColIdx to verify TradeRouteSystem::onColonyRemoved shifts it once
+        Colonize::ColonyData col2{};
+        std::snprintf(col2.name, sizeof(col2.name), "Plymouth");
+        col2.x = 16;
+        col2.y = 14;
+        col2.nation = static_cast<uint8_t>(Colonize::Nation::English);
+        col2.population = 1;
+        col2.occupation[0] = 17;
+        col2.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+        const int col2Idx = state->addColony(col2);
+        assert(col2Idx == 2);
+
+        // Add a trade route referencing col1 (removed) and col2 (must shift from 2 -> 1, NOT 2 -> 0)
+        state->getHeader().tradeRouteCount = 1;
+        auto& route = state->getTradeRoutes()[0];
+        route = Colonize::TradeRouteData{};
+        std::snprintf(route.name, sizeof(route.name), "Coastal");
+        route.type = 0;
+        route.entries = 2;
+        route.entry[0].destination = static_cast<uint16_t>(targetColIdx);
+        route.entry[1].destination = static_cast<uint16_t>(col2Idx);
+
+        // Ordinary equipment guard remains in place for population <= 1
+        assert(!Colony::canArmSoldier(state->getColonies()[targetColIdx], 0));
+        assert(!Colony::armSoldier(state->getColonies()[targetColIdx], *state, 0));
+        assert(state->getUnits().empty());
+        assert(state->getColonies().size() == 3);
+
+        ColonyScreen screen(state.get(), targetColIdx);
+        screen.setGameData(gameData);
+        screen.setDialogManager(&dialogManager);
+
+        // Open fence dialog and select Soldier (option 3) via SDL_KEYDOWN Return
+        screen.openBarrierProfessionDialog(0);
+        assert(screen.hasActiveDialog());
+        auto fenceDlg = screen.getActiveDialog();
+        assert(fenceDlg->getOptions()[3].enabled == true);
+        fenceDlg->setSelectedIndex(3);
+
+        SDL_Event enterKey{};
+        enterKey.type = SDL_KEYDOWN;
+        enterKey.key.keysym.sym = SDLK_RETURN;
+        ScreenResult res1 = screen.handleEvent(enterKey);
+        assert(res1 == ScreenResult::Continue);
+
+        // ABANDON confirmation dialog must remain open and replace the fence dialog
+        assert(screen.hasActiveDialog());
+        assert(screen.getActiveDialog() != fenceDlg);
+        assert(state->getColonies().size() == 3);
+
+        // Confirm "Yes, it is God's will." (option 0) via SDL_KEYDOWN Return
+        screen.getActiveDialog()->setSelectedIndex(0);
+        ScreenResult res2 = screen.handleEvent(enterKey);
+        assert(res2 == ScreenResult::PopScreen);
+        assert(!screen.hasActiveDialog());
+
+        // Colony removed, Soldier created on colony tile with original owner & specialty
+        assert(state->getColonies().size() == 2);
+        assert(state->getUnits().size() == 1);
+        const auto& soldier = state->getUnits()[0];
+        assert(soldier.type == static_cast<uint8_t>(Colonize::UnitType::Soldier));
+        assert(soldier.x == 12 && soldier.y == 14);
+        assert(soldier.owner == static_cast<uint8_t>(Colonize::Nation::English));
+        assert(soldier.profession == static_cast<uint8_t>(Colonize::Profession::MasterCarpenter));
+        assert(soldier.moves == 0 && soldier.order == 0);
+        assert(state->getActiveUnitIndex() == 0);
+
+        // Trade route updated exactly once via GameState::removeColony()
+        assert(state->getTradeRoutes()[0].entries == 1);
+        assert(state->getTradeRoutes()[0].entry[0].destination == 1);
+    }
+
+    // 2. Failure during ABANDON confirmation keeps colony intact and does not pop ColonyScreen
+    {
+        auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                              Colonize::Nation::English, "Tester");
+        state->setGameData(gameData.get());
+
+        Colonize::ColonyData col{};
+        std::snprintf(col.name, sizeof(col.name), "Roanoke");
+        col.x = 10;
+        col.y = 10;
+        col.nation = static_cast<uint8_t>(Colonize::Nation::English);
+        col.population = 1;
+        col.occupation[0] = 17;
+        col.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+        col.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 50;
+        const int colIdx = state->addColony(col);
+
+        ColonyScreen screen(state.get(), colIdx);
+        screen.setGameData(gameData);
+        screen.setDialogManager(&dialogManager);
+
+        screen.openBarrierProfessionDialog(0);
+        screen.getActiveDialog()->setSelectedIndex(3); // Soldier
+        SDL_Event enterKey{};
+        enterKey.type = SDL_KEYDOWN;
+        enterKey.key.keysym.sym = SDLK_RETURN;
+        assert(screen.handleEvent(enterKey) == ScreenResult::Continue);
+        assert(screen.hasActiveDialog());
+
+        // Simulate muskets disappearing before confirmation
+        state->getColonies()[colIdx].stock[static_cast<int>(Colonize::CargoType::Muskets)] = 40;
+        screen.getActiveDialog()->setSelectedIndex(0); // Yes
+        assert(screen.handleEvent(enterKey) == ScreenResult::Continue);
+        assert(!screen.hasActiveDialog());
+        assert(state->getColonies().size() == 1);
+        assert(state->getUnits().empty());
+    }
+
+    // 3. Direct Colony::abandonColony checks for Pioneer, Scout, Dragoon, Missionary, and failure guards
+    {
+        auto makeStateWithColony = [&](Colonize::ColonyData col) {
+            auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer,
+                                                  Colonize::Nation::French, "Tester");
+            state->setGameData(gameData.get());
+            state->addColony(col);
+            return state;
+        };
+
+        // Pioneer with 65 tools requested 60
+        {
+            Colonize::ColonyData col{};
+            col.x = 7; col.y = 9;
+            col.nation = static_cast<uint8_t>(Colonize::Nation::French);
+            col.population = 1;
+            col.profession[0] = static_cast<uint8_t>(Colonize::Profession::HardyPioneer);
+            col.stock[static_cast<int>(Colonize::CargoType::Tools)] = 65;
+            auto st = makeStateWithColony(col);
+            assert(Colony::abandonColony(0, *st, 0, Colonize::UnitType::Pioneer, 60));
+            assert(st->getColonies().empty());
+            assert(st->getUnits().size() == 1);
+            assert(st->getUnits()[0].type == static_cast<uint8_t>(Colonize::UnitType::Pioneer));
+            assert(st->getUnits()[0].getPioneerTools() == 60);
+            assert(st->getUnits()[0].cargoHold[2] == 0xFF);
+            assert(st->getUnits()[0].owner == static_cast<uint8_t>(Colonize::Nation::French));
+            assert(st->getUnits()[0].profession == static_cast<uint8_t>(Colonize::Profession::HardyPioneer));
+        }
+
+        // Dragoon requires both 50 muskets and 50 horses
+        {
+            Colonize::ColonyData col{};
+            col.x = 7; col.y = 9;
+            col.nation = static_cast<uint8_t>(Colonize::Nation::French);
+            col.population = 1;
+            col.profession[0] = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
+            col.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 50;
+            col.stock[static_cast<int>(Colonize::CargoType::Horses)] = 49;
+            auto st = makeStateWithColony(col);
+            assert(!Colony::abandonColony(0, *st, 0, Colonize::UnitType::Dragoon));
+            assert(st->getColonies().size() == 1);
+            assert(st->getUnits().empty());
+
+            st->getColonies()[0].stock[static_cast<int>(Colonize::CargoType::Horses)] = 50;
+            assert(Colony::abandonColony(0, *st, 0, Colonize::UnitType::Dragoon));
+            assert(st->getColonies().empty());
+            assert(st->getUnits().size() == 1);
+            assert(st->getUnits()[0].type == static_cast<uint8_t>(Colonize::UnitType::Dragoon));
+            assert(st->getUnits()[0].profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier));
+        }
+
+        // Missionary requires Church and rejects Indian Convert
+        {
+            Colonize::ColonyData col{};
+            col.x = 7; col.y = 9;
+            col.nation = static_cast<uint8_t>(Colonize::Nation::French);
+            col.population = 1;
+            col.profession[0] = static_cast<uint8_t>(Colonize::Profession::IndianConvert);
+            col.buildings.church = 1;
+            auto st = makeStateWithColony(col);
+            assert(!Colony::abandonColony(0, *st, 0, Colonize::UnitType::Missionary));
+
+            st->getColonies()[0].profession[0] = static_cast<uint8_t>(Colonize::Profession::JesuitMissionary);
+            st->getColonies()[0].buildings.church = 0;
+            assert(!Colony::abandonColony(0, *st, 0, Colonize::UnitType::Missionary));
+
+            st->getColonies()[0].buildings.church = 1;
+            assert(Colony::abandonColony(0, *st, 0, Colonize::UnitType::Missionary));
+            assert(st->getColonies().empty());
+            assert(st->getUnits().size() == 1);
+            assert(st->getUnits()[0].type == static_cast<uint8_t>(Colonize::UnitType::Missionary));
+        }
+
+        // Rejects population != 1
+        {
+            Colonize::ColonyData col{};
+            col.x = 7; col.y = 9;
+            col.nation = static_cast<uint8_t>(Colonize::Nation::French);
+            col.population = 2;
+            col.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+            col.profession[1] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+            col.stock[static_cast<int>(Colonize::CargoType::Muskets)] = 50;
+            auto st = makeStateWithColony(col);
+            assert(!Colony::abandonColony(0, *st, 0, Colonize::UnitType::Soldier));
+            assert(st->getColonies().size() == 1);
+            assert(st->getUnits().empty());
+        }
+    }
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+void test_school_teacher_eligibility_and_education_progression() {
+    std::cout << "Testing school/college/university teacher eligibility and teaching progression..." << std::endl;
+    auto gameData = loadGameData();
+
+    // 1. Teacher eligibility across Schoolhouse / College / University
+    {
+        Colonize::ColonyData col{};
+        col.population = 4;
+        for (int s = 0; s < 3; ++s) {
+            col.schoolSlots[s].teacherIdx = 255;
+            col.schoolSlots[s].studentIdx = 255;
+        }
+        for (int t = 0; t < 8; ++t) col.tiles[t] = -1;
+
+        // No schoolhouse
+        assert(Colony::checkTeacherEligibility(col, 0, &gameData) == Colony::TeacherEligibility::NoSchoolhouse);
+
+        // University (tier 3): non-specialists (Convert, Free Colonist 19/28, Servant, Criminal, Teacher) are rejected!
+        col.buildings.schoolhouse = 7;
+        assert(Colony::checkTeacherEligibility(col, 27, &gameData) == Colony::TeacherEligibility::NotASpecialist); // Indian Convert
+        assert(Colony::checkTeacherEligibility(col, 19, &gameData) == Colony::TeacherEligibility::NotASpecialist); // Free Colonist
+        assert(Colony::checkTeacherEligibility(col, 28, &gameData) == Colony::TeacherEligibility::NotASpecialist); // DOS Free Colonist
+        assert(Colony::checkTeacherEligibility(col, 25, &gameData) == Colony::TeacherEligibility::NotASpecialist); // Indentured Servant
+        assert(Colony::checkTeacherEligibility(col, 26, &gameData) == Colony::TeacherEligibility::NotASpecialist); // Petty Criminal
+        assert(Colony::checkTeacherEligibility(col, 18, &gameData) == Colony::TeacherEligibility::NotASpecialist); // Teacher
+
+        // assignToBuilding must refuse assigning a Convert to University
+        col.profession[0] = 27; // Indian Convert
+        col.occupation[0] = 0;
+        Colony::assignToBuilding(col, 0, 18, &gameData);
+        assert(col.occupation[0] == 0); // Rejected!
+
+        // Schoolhouse (tier 1): level 1 eligible, level 2 -> NeedCollege, level 3 -> NeedUniversity
+        col.buildings.schoolhouse = 1;
+        assert(Colony::checkTeacherEligibility(col, 0, &gameData) == Colony::TeacherEligibility::Eligible);        // Farmer
+        assert(Colony::checkTeacherEligibility(col, 13, &gameData) == Colony::TeacherEligibility::Eligible);       // Carpenter
+        assert(Colony::checkTeacherEligibility(col, 20, &gameData) == Colony::TeacherEligibility::Eligible);       // Pioneer
+        assert(Colony::checkTeacherEligibility(col, 22, &gameData) == Colony::TeacherEligibility::Eligible);       // Scout
+        assert(Colony::checkTeacherEligibility(col, 14, &gameData) == Colony::TeacherEligibility::NeedCollege);    // Blacksmith
+        assert(Colony::checkTeacherEligibility(col, 1, &gameData) == Colony::TeacherEligibility::NeedCollege);     // Sugar Planter
+        assert(Colony::checkTeacherEligibility(col, 21, &gameData) == Colony::TeacherEligibility::NeedCollege);    // Soldier
+        assert(Colony::checkTeacherEligibility(col, 17, &gameData) == Colony::TeacherEligibility::NeedUniversity); // Statesman
+        assert(Colony::checkTeacherEligibility(col, 16, &gameData) == Colony::TeacherEligibility::NeedUniversity); // Preacher
+        assert(Colony::checkTeacherEligibility(col, 24, &gameData) == Colony::TeacherEligibility::NeedUniversity); // Missionary
+
+        // College (tier 2): level 1 & 2 eligible, level 3 -> NeedUniversity
+        col.buildings.schoolhouse = 3;
+        assert(Colony::checkTeacherEligibility(col, 0, &gameData) == Colony::TeacherEligibility::Eligible);
+        assert(Colony::checkTeacherEligibility(col, 14, &gameData) == Colony::TeacherEligibility::Eligible);
+        assert(Colony::checkTeacherEligibility(col, 17, &gameData) == Colony::TeacherEligibility::NeedUniversity);
+
+        // University (tier 3): level 1, 2, 3 all eligible
+        col.buildings.schoolhouse = 7;
+        assert(Colony::checkTeacherEligibility(col, 17, &gameData) == Colony::TeacherEligibility::Eligible);
+        assert(Colony::checkTeacherEligibility(col, 24, &gameData) == Colony::TeacherEligibility::Eligible);
+
+        // Capacity enforcement: Schoolhouse (1 slot)
+        col.buildings.schoolhouse = 1;
+        col.profession[0] = 0; // Farmer
+        col.occupation[0] = 0;
+        col.profession[1] = 13; // Carpenter
+        col.occupation[1] = 13;
+        Colony::assignToBuilding(col, 0, 18, &gameData);
+        assert(col.occupation[0] == 18);
+        assert(Colony::checkTeacherEligibility(col, 13, &gameData, 1) == Colony::TeacherEligibility::SchoolFull);
+        Colony::assignToBuilding(col, 1, 18, &gameData);
+        assert(col.occupation[1] == 13); // Rejected because schoolhouse is full
+
+        // clearSpecialty ejects teacher from schoolhouse and clears school slot
+        col.buildings.townHall = 1;
+        col.schoolSlots[0].teacherIdx = 0;
+        col.schoolSlots[0].studentIdx = 2;
+        col.schoolSlots[0].turnsWorked = 2;
+        col.schoolSlots[0].turnsRequired = 4;
+        assert(Colony::clearSpecialty(col, 0));
+        assert(col.profession[0] == 19);
+        assert(col.occupation[0] != 18);
+        assert(col.schoolSlots[0].teacherIdx == 255);
+        assert(col.schoolSlots[0].studentIdx == 255);
+        assert(col.schoolSlots[0].turnsWorked == 0);
+    }
+
+    // 2. TurnSystem education progression: Criminal -> Servant -> Free Colonist -> Elder Statesman
+    //    and Convert (27) is NEVER taught and NEVER allowed to teach
+    {
+        auto state = std::make_unique<GameState>();
+        state->setGameData(&gameData);
+        state->getHeader().humanNation = 0;
+        state->getHeader().currentNation = 0;
+        state->getHeader().colonyReportOptions.reportWhenColonistsTrained = 1;
+
+        Colonize::ColonyData col{};
+        std::strncpy(col.name, "Oxford", sizeof(col.name) - 1);
+        col.x = 10; col.y = 10;
+        col.nation = 0;
+        col.population = 4;
+        col.buildings.townHall = 1;
+        col.buildings.schoolhouse = 7; // University
+        col.stock[static_cast<int>(Colonize::CargoType::Food)] = 100; // Prevent starvation
+        for (int t = 0; t < 8; ++t) col.tiles[t] = -1;
+        for (int s = 0; s < 3; ++s) {
+            col.schoolSlots[s].teacherIdx = 255;
+            col.schoolSlots[s].studentIdx = 255;
+        }
+        // Citizen 0: Elder Statesman teaching
+        col.profession[0] = 17;
+        col.occupation[0] = 18;
+        // Citizen 1: Petty Criminal (will train 26 -> 25 -> 19 -> 17)
+        col.profession[1] = 26;
+        col.occupation[1] = 17;
+        // Citizen 2: Indian Convert (forced occupation 18 as if from a corrupt save -> must NOT teach!)
+        col.profession[2] = 27;
+        col.occupation[2] = 18;
+        // Citizen 3: Indian Convert working normally -> must NEVER be picked as a student!
+        col.profession[3] = 27;
+        col.occupation[3] = 13;
+
+        state->addColony(col);
+
+        auto hasAlert = [](const TurnExecutionResult& r, const std::string& name) {
+            for (const auto& a : r.alerts) {
+                if (a.dialogName == name) return true;
+            }
+            return false;
+        };
+
+        // Turns 1-2: Criminal -> Indentured Servant (2 turns)
+        auto r1 = TurnSystem::advanceTurn(*state, gameData);
+        assert(state->getColonies()[0].profession[1] == 26);
+        // Verify Convert (2) was NOT paired in any school slot, and Convert (3) is NOT a student
+        for (int s = 0; s < 3; ++s) {
+            assert(state->getColonies()[0].schoolSlots[s].teacherIdx != 2);
+            assert(state->getColonies()[0].schoolSlots[s].studentIdx != 3);
+        }
+        auto r2 = TurnSystem::advanceTurn(*state, gameData);
+        assert(state->getColonies()[0].profession[1] == 25);
+        assert(hasAlert(r2, "TRAINCRIMINAL"));
+
+        // Turns 3-4: Indentured Servant -> Free Colonist (2 turns)
+        state->getColonies()[0].stock[0] = 100;
+        TurnSystem::advanceTurn(*state, gameData);
+        assert(state->getColonies()[0].profession[1] == 25);
+        auto r4 = TurnSystem::advanceTurn(*state, gameData);
+        assert(state->getColonies()[0].profession[1] == 19);
+        assert(hasAlert(r4, "TRAININDENTURED"));
+
+        // Turns 5-12: Free Colonist -> Elder Statesman (8 turns for University level 3)
+        for (int t = 0; t < 7; ++t) {
+            state->getColonies()[0].stock[0] = 100;
+            auto rt = TurnSystem::advanceTurn(*state, gameData);
+            assert(state->getColonies()[0].profession[1] == 19);
+            assert(!hasAlert(rt, "TRAINPROFESSION"));
+        }
+        state->getColonies()[0].stock[0] = 100;
+        auto r12 = TurnSystem::advanceTurn(*state, gameData);
+        assert(state->getColonies()[0].profession[1] == 17); // Graduated as Elder Statesman!
+        assert(hasAlert(r12, "TRAINPROFESSION"));
+        assert(state->getColonies()[0].profession[3] == 27); // Convert untouched!
+
+        // Turn 13: Now all citizens are either specialists (0, 1) or converts (2, 3) -> @TRAINFAIL!
+        state->getColonies()[0].stock[0] = 100;
+        auto r13 = TurnSystem::advanceTurn(*state, gameData);
+        assert(hasAlert(r13, "TRAINFAIL"));
+        assert(state->getColonies()[0].profession[3] == 27); // Convert still untouched!
+    }
+
+    // 3. DOS Free Colonist (profession == 28) is properly educated in a Schoolhouse (4 turns)
+    {
+        auto state = std::make_unique<GameState>();
+        state->setGameData(&gameData);
+        state->getHeader().humanNation = 0;
+        state->getHeader().currentNation = 0;
+        state->getHeader().colonyReportOptions.reportWhenColonistsTrained = 1;
+
+        Colonize::ColonyData col{};
+        std::strncpy(col.name, "Recife", sizeof(col.name) - 1);
+        col.x = 10; col.y = 10;
+        col.nation = 0;
+        col.population = 2;
+        col.buildings.townHall = 1;
+        col.buildings.schoolhouse = 1; // Schoolhouse
+        col.stock[0] = 100;
+        for (int t = 0; t < 8; ++t) col.tiles[t] = -1;
+        for (int s = 0; s < 3; ++s) {
+            col.schoolSlots[s].teacherIdx = 255;
+            col.schoolSlots[s].studentIdx = 255;
+        }
+        col.profession[0] = 13; // Master Carpenter (level 1)
+        col.occupation[0] = 18;
+        col.profession[1] = 28; // Authentic DOS Free Colonist ID
+        col.occupation[1] = 17;
+
+        state->addColony(col);
+        for (int t = 0; t < 3; ++t) {
+            state->getColonies()[0].stock[0] = 100;
+            TurnSystem::advanceTurn(*state, gameData);
+            assert(state->getColonies()[0].profession[1] == 28);
+        }
+        state->getColonies()[0].stock[0] = 100;
+        auto r4 = TurnSystem::advanceTurn(*state, gameData);
+        assert(state->getColonies()[0].profession[1] == 13); // Graduated to Master Carpenter!
+        bool sawTrainProf = false;
+        for (const auto& a : r4.alerts) {
+            if (a.dialogName == "TRAINPROFESSION") sawTrainProf = true;
+        }
+        assert(sawTrainProf);
+    }
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+void test_university_disarms_military_and_continental_units() {
+    std::cout << "Testing moving military & Continental Army units to University disarms them properly..." << std::endl;
+    auto gameData = std::make_shared<Colonize::GameData>(loadGameData());
+    auto dialogManager = loadDialogManager();
+    const size_t kMuskets = static_cast<size_t>(Colonize::CargoType::Muskets);
+    const size_t kHorses = static_cast<size_t>(Colonize::CargoType::Horses);
+
+    auto makeState = [&]() {
+        auto state = GameState::createNewGame(Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Tester");
+        state->setGameData(gameData.get());
+        state->getUnits().clear();
+
+        Colonize::ColonyData col{};
+        std::strncpy(col.name, "Cambridge", sizeof(col.name) - 1);
+        col.nation = static_cast<uint8_t>(Colonize::Nation::English);
+        col.x = 12;
+        col.y = 12;
+        col.population = 1;
+        col.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+        col.occupation[0] = 17; // Town Hall
+        for (int t = 0; t < 8; ++t) col.tiles[t] = -1;
+        for (int s = 0; s < 3; ++s) {
+            col.schoolSlots[s].teacherIdx = 255;
+            col.schoolSlots[s].studentIdx = 255;
+        }
+        col.buildings.townHall = 1;
+        col.buildings.schoolhouse = 7; // University (tier 3)
+        col.stock[kMuskets] = 0;
+        col.stock[kHorses] = 0;
+        state->getColonies().push_back(col);
+        return state;
+    };
+
+    auto dragFirstGateUnitToUniversity = [&](GameState& state, ColonyScreen& screen) {
+        auto& colRef = state.getColonies()[0];
+        const BuildingLayout layout = screen.getColonyBuildingLayout(0, colRef);
+        const auto gateUnits = screen.getGateUnits(colRef);
+        assert(!gateUnits.empty());
+        const SDL_Point gatePt = ColonyScreen::getGateUnitPosition(0, static_cast<int>(gateUnits.size()), layout);
+        const int toX = layout.schoolhouse.x + 12;
+        const int toY = layout.schoolhouse.y + 10;
+
+        SDL_Event down{};
+        down.type = SDL_MOUSEBUTTONDOWN;
+        down.button.button = SDL_BUTTON_LEFT;
+        down.button.x = gatePt.x + 3;
+        down.button.y = gatePt.y + 8;
+        screen.handleEvent(down);
+
+        SDL_Event motion{};
+        motion.type = SDL_MOUSEMOTION;
+        motion.motion.x = toX;
+        motion.motion.y = toY;
+        screen.handleEvent(motion);
+
+        SDL_Event up{};
+        up.type = SDL_MOUSEBUTTONUP;
+        up.button.button = SDL_BUTTON_LEFT;
+        up.button.x = toX;
+        up.button.y = toY;
+        screen.handleEvent(up);
+    };
+
+    // 1. Non-veteran Dragoon (FreeColonist, IndenturedServant, PettyCriminal) -> stripped of 50 muskets & 50 horses, rejected from teaching
+    for (uint8_t prof : {
+             static_cast<uint8_t>(Colonize::Profession::FreeColonist),
+             static_cast<uint8_t>(Colonize::Profession::IndenturedServant),
+             static_cast<uint8_t>(Colonize::Profession::PettyCriminal)
+         }) {
+        auto state = makeState();
+        auto& colRef = state->getColonies()[0];
+        Colonize::UnitData dragoon{};
+        dragoon.owner = colRef.nation;
+        dragoon.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+        dragoon.profession = prof;
+        dragoon.x = colRef.x;
+        dragoon.y = colRef.y;
+        const int uIdx = state->addUnit(dragoon);
+
+        ColonyScreen screen(state.get(), 0);
+        screen.setGameData(gameData);
+        screen.setDialogManager(&dialogManager);
+
+        dragFirstGateUnitToUniversity(*state, screen);
+        assert(colRef.population == 1); // Not added as a teacher
+        assert(colRef.stock[kMuskets] == 50);
+        assert(colRef.stock[kHorses] == 50);
+        assert(state->getUnit(uIdx)->type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
+        assert(state->getUnit(uIdx)->profession == prof);
+        assert(screen.getActiveDialog() != nullptr);
+        assert(screen.getActiveDialog()->getName() == "NOTEACHER");
+    }
+
+    // 2. Non-veteran Soldier (FreeColonist) -> stripped of 50 muskets, rejected from teaching
+    {
+        auto state = makeState();
+        auto& colRef = state->getColonies()[0];
+        Colonize::UnitData soldier{};
+        soldier.owner = colRef.nation;
+        soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+        soldier.profession = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+        soldier.x = colRef.x;
+        soldier.y = colRef.y;
+        const int uIdx = state->addUnit(soldier);
+
+        ColonyScreen screen(state.get(), 0);
+        screen.setGameData(gameData);
+        screen.setDialogManager(&dialogManager);
+
+        dragFirstGateUnitToUniversity(*state, screen);
+        assert(colRef.population == 1);
+        assert(colRef.stock[kMuskets] == 50);
+        assert(colRef.stock[kHorses] == 0);
+        assert(state->getUnit(uIdx)->type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
+        assert(state->getUnit(uIdx)->profession == static_cast<uint8_t>(Colonize::Profession::FreeColonist));
+        assert(screen.getActiveDialog() != nullptr);
+        assert(screen.getActiveDialog()->getName() == "NOTEACHER");
+    }
+
+    // 3. Veteran Soldier, Veteran Dragoon, Continental Army, and Continental Cavalry ->
+    //    stripped of muskets (+ horses), become unarmed Veteran Soldier (prof 21), and teach in University
+    struct VetCase {
+        Colonize::UnitType type;
+        Colonize::Profession prof;
+        int expectedMuskets;
+        int expectedHorses;
+    };
+    const VetCase vetCases[] = {
+        { Colonize::UnitType::Soldier, Colonize::Profession::VeteranSoldier, 50, 0 },
+        { Colonize::UnitType::Dragoon, Colonize::Profession::VeteranDragoon, 50, 50 },
+        { Colonize::UnitType::ContinentalArmy, Colonize::Profession::VeteranSoldier, 50, 0 },
+        { Colonize::UnitType::ContinentalCavalry, Colonize::Profession::VeteranDragoon, 50, 50 },
+    };
+    for (const auto& tc : vetCases) {
+        auto state = makeState();
+        auto& colRef = state->getColonies()[0];
+        Colonize::UnitData u{};
+        u.owner = colRef.nation;
+        u.type = static_cast<uint8_t>(tc.type);
+        u.profession = static_cast<uint8_t>(tc.prof);
+        u.x = colRef.x;
+        u.y = colRef.y;
+        state->addUnit(u);
+
+        ColonyScreen screen(state.get(), 0);
+        screen.setGameData(gameData);
+        screen.setDialogManager(&dialogManager);
+
+        dragFirstGateUnitToUniversity(*state, screen);
+        assert(colRef.population == 2);
+        assert(colRef.occupation[1] == 18); // Teaching
+        assert(colRef.profession[1] == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier));
+        assert(colRef.stock[kMuskets] == tc.expectedMuskets);
+        assert(colRef.stock[kHorses] == tc.expectedHorses);
+        assert(state->getUnits().empty());
+        assert(screen.getActiveDialog() == nullptr);
+    }
+
+    // 4. Veteran Dragoon / Continental Cavalry dragged to a tier-1 Schoolhouse (needs College) ->
+    //    stripped of 50 muskets & 50 horses, reverted to unarmed Veteran Soldier, rejected with @NEEDCOLLEGE
+    for (Colonize::UnitType cavType : {
+             Colonize::UnitType::Dragoon,
+             Colonize::UnitType::ContinentalCavalry
+         }) {
+        auto state = makeState();
+        auto& colRef = state->getColonies()[0];
+        colRef.buildings.schoolhouse = 1; // Tier-1 Schoolhouse only
+        Colonize::UnitData cav{};
+        cav.owner = colRef.nation;
+        cav.type = static_cast<uint8_t>(cavType);
+        cav.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
+        cav.x = colRef.x;
+        cav.y = colRef.y;
+        const int uIdx = state->addUnit(cav);
+
+        ColonyScreen screen(state.get(), 0);
+        screen.setGameData(gameData);
+        screen.setDialogManager(&dialogManager);
+
+        dragFirstGateUnitToUniversity(*state, screen);
+        assert(colRef.population == 1);
+        assert(colRef.stock[kMuskets] == 50);
+        assert(colRef.stock[kHorses] == 50);
+        assert(state->getUnit(uIdx)->type == static_cast<uint8_t>(Colonize::UnitType::Colonist));
+        assert(state->getUnit(uIdx)->profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier));
+        assert(screen.getActiveDialog() != nullptr);
+        assert(screen.getActiveDialog()->getName() == "NEEDCOLLEGE");
+    }
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
+// 33. Test authentic MS-DOS auto-assignment (founding, joining, Indian land, 1-tile island, Hills)
+void test_dos_auto_assignment_and_join_colony() {
+    std::cout << "Testing MS-DOS Auto-Assignment and Join Colony..." << std::endl;
+    auto gameData = loadGameData();
+    auto state = GameState::createNewGame(Colonize::Difficulty::Conquistador, Colonize::Nation::English, "Tester");
+    state->setGameData(&gameData);
+
+    // A. 1-tile island (surrounded by ocean, no Docks, Free Colonist) -> Carpenter's Shop (13) fallback
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            state->setTile(0, 10 + dx, 10 + dy, makeTile(0x19)); // Ocean
+        }
+    }
+    state->setTile(0, 10, 10, makeTile(0x02)); // Plains island center
+    Colonize::UnitData islandFounder{};
+    islandFounder.x = 10;
+    islandFounder.y = 10;
+    islandFounder.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    islandFounder.profession = 19; // Free Colonist
+    islandFounder.owner = 0;
+    int uIsland = state->addUnit(islandFounder);
+    int islandColIdx = UnitActionSystem::executeFoundColony(*state, uIsland, "IslandFort", &gameData);
+    assert(islandColIdx >= 0);
+    const auto& islandCol = state->getColonies()[islandColIdx];
+    assert(islandCol.population == 1);
+    assert(islandCol.occupation[0] == 13); // Carpenter's Shop fallback (MS-DOS 05d9:2ec6)
+    for (int t = 0; t < 8; ++t) {
+        assert(islandCol.tiles[t] == -1);
+    }
+
+    // B. Human Carpenter shortcut when joining an existing colony (pop >= 3, no food deficit, active project)
+    for (int dy = -1; dy <= 1; ++dy) {
+        for (int dx = -1; dx <= 1; ++dx) {
+            state->setTile(0, 20 + dx, 20 + dy, makeTile(0x02)); // Plains (high food)
+        }
+    }
+    Colonize::UnitData founder{};
+    founder.x = 20;
+    founder.y = 20;
+    founder.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    founder.profession = 0; // Expert Farmer
+    founder.owner = 0;
+    int u0 = state->addUnit(founder);
+    int colIdx = UnitActionSystem::executeFoundColony(*state, u0, "Jamestown", &gameData);
+    assert(colIdx >= 0);
+    auto& col = state->getColonies()[colIdx];
+    assert(col.population == 1);
+    assert(col.occupation[0] == 0); // Farmer on a surrounding tile
+
+    // Add 2nd colonist -> pop == 2 -> still assigned outdoors (not grass 19)
+    Colonize::UnitData uJoin2{};
+    uJoin2.x = 20;
+    uJoin2.y = 20;
+    uJoin2.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    uJoin2.profession = 19;
+    uJoin2.owner = 0;
+    int u2Idx = state->addUnit(uJoin2);
+    int c2 = Colony::addUnitToColony(col, *state, u2Idx);
+    assert(c2 == 1);
+    Colony::autoAssignCitizen(col, c2, *state, &gameData);
+    assert(col.occupation[c2] != 19); // Never left unassigned on grass
+    assert(col.occupation[c2] <= 8);
+
+    // Ensure citizen 0 is farming (producing 5+ food) plus center tile (3+ food) >= 6 needed for pop 3
+    // Add 3rd colonist -> pop == 3, no food deficit, active project -> Carpenter's Shop (13)!
+    Colonize::UnitData uJoin3{};
+    uJoin3.x = 20;
+    uJoin3.y = 20;
+    uJoin3.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    uJoin3.profession = 19;
+    uJoin3.owner = 0;
+    int u3Idx = state->addUnit(uJoin3);
+    int c3 = Colony::addUnitToColony(col, *state, u3Idx);
+    assert(c3 == 2);
+    Colony::autoAssignCitizen(col, c3, *state, &gameData);
+    assert(col.occupation[c3] == 13); // Human Carpenter shortcut (MS-DOS 05d9:29b9..29fa)
+
+    // C. Hills tile assignment via assignToTile picks Ore (6), not 0-yield Cotton/Tobacco/Sugar
+    state->setTile(0, 20, 19, makeTile(0x23)); // Hills with baseType=3 (would wrongly pick Cotton before fix)
+    Colony::assignToTile(col, 0, c2, *state, &gameData);
+    assert(col.tiles[0] == c2);
+    assert(col.occupation[c2] == 6); // Ore Miner
+    assert(Colony::calculateWorkedTileYield(col, 0, *state, &gameData).count > 0);
+
+    std::cout << "  -> Passed!" << std::endl;
+}
+
 int main() {
     test_colony_name_suggestions();
     test_configurable_limits();
@@ -3480,6 +4238,8 @@ int main() {
     test_indoor_manufacturing_and_dock_requirement();
     test_construction_and_rush_buy();
     test_education_and_arming_flow();
+    test_school_teacher_eligibility_and_education_progression();
+    test_university_disarms_military_and_continental_units();
     test_founding_auto_assignment_and_barrier_removal();
     test_wood_production_and_inefficiency();
     test_colonist_profession_selection_menu();
@@ -3500,6 +4260,8 @@ int main() {
     test_section5_sol_default_building_and_number_mode();
     test_adjacent_workshop_drop_zones();
     test_colony_hover_hints();
+    test_abandon_colony_as_equipped_unit();
+    test_dos_auto_assignment_and_join_colony();
     std::cout << "\nAll Colony & Epic 2 Tests Passed Successfully!\n";
     return 0;
 }

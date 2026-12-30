@@ -92,7 +92,7 @@ Core game progression and settings.
 | `turn` | uint16_t | Turn counter |
 | `difficulty` | Difficulty (`uint8_t`) | Game difficulty (0-4) |
 | `activeUnit` | uint16_t | Index of currently selected unit |
-| `foundingFather[25]` | int8_t[] | Nation owning each father (-1 = unclaimed) |
+| `foundingFather[25]` | int8_t[] | First nation to elect each father (`-1` = unclaimed); never blocks other nations (`VICEROY.EXE:0x3bab6..0x3bac7`) |
 | `nationRelation[4]` | int16_t[] | Per-nation diplomatic relation reference (`-1` = unmet / no audience, `0` = combat war trigger, `> 0` = `turn + 16` peace treaty expiry ref) |
 | `eofMarker` | uint8_t | DOS text EOF sentinel (`kSaveEofMarker = 0x1A`) |
 | `saveVersion` | uint16_t | Authentic save format version (`kSaveVersionDos = 73`) |
@@ -237,7 +237,7 @@ One `NationData` per nation, tracks economy and progress.
 | `libertyBellsLastTurn` | uint16_t | Bells produced last turn |
 | `nextFoundingFather` | int16_t | Father being recruited (-1 = none) |
 | `foundingFatherCount` | uint16_t | Number of founding fathers obtained |
-| `foundingFatherBitmap[5]` | uint8_t[5] | Per-nation claimed Founding Father bitmask (synced with `SaveGameHeader::foundingFather[25]`) |
+| `foundingFatherBitmap[5]` | uint8_t[5] | Authoritative per-nation 40-bit bitmask of elected Founding Fathers (`VICEROY.EXE:0x0bac4` / `0x3b730`) |
 | `taxIncreaseCount` | uint8_t | Number of royal tax increases issued |
 | `rebelPercent` | uint8_t | Cached per-nation Rebel Sentiment percentage |
 | `villagesBurned` | uint8_t | Indian villages destroyed |
@@ -413,7 +413,7 @@ Combat is modified by:
 - Native ambush in rough terrain (+terrain defense against European non-scouts; Scouts immune)
 - Colonial forces ambush against King's regulars in countryside (+terrain defense)
 - Spanish vs Indian settlements / braves (+50%)
-- Fatigue penalty (proportional reduction up to -100% when attacking with $< 1$ MP; prompts `@HALF` dialog when Combat Analysis is disabled)
+- Fatigue penalty (proportional reduction up to -100% when attacking with $< 1$ MP; prompts `@HALF` dialog before combat / Combat Analysis)
 - Founding Fathers (George Washington guaranteed 100% veteran promotion; Paul Revere minuteman response; Francis Drake +50% Privateer strength; Hernan Cortes +50% village plunder & free treasure transport)
 
 #### UnitType Enum

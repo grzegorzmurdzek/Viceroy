@@ -81,9 +81,9 @@ void testNominationAndElection() {
     assert(!candidates.empty());
     assert(candidates.size() <= 5);
 
-    // Verify candidates are unowned
+    // Verify candidates are unowned by English
     for (auto c : candidates) {
-        assert(state.getFoundingFatherOwner(c) == -1);
+        assert(!state.hasFoundingFather(0, c));
     }
 
     // Nominate first candidate
@@ -186,9 +186,70 @@ void testCongressScreenTransitions() {
     std::cout << "[PASS] testCongressScreenTransitions" << std::endl;
 }
 
+void testPerNationIndependence() {
+    auto gameData = loadGameData();
+
+    GameState state;
+    setSingleHumanPlayer(state, 0);
+    // Test on hardest difficulty (Viceroy) to verify non-exclusivity applies at all difficulties
+    state.setDifficulty(Colonize::Difficulty::Viceroy);
+
+    const auto father = Colonize::FoundingFatherId::PeterMinuit;
+    const int fatherIdx = static_cast<int>(father);
+
+    // Both English (0) and French (1) nominate Peter Minuit
+    CongressSystem::nominateCandidate(state, Colonize::Nation::English, father);
+    CongressSystem::nominateCandidate(state, Colonize::Nation::French, father);
+    assert(state.getNation(0).nextFoundingFather == fatherIdx);
+    assert(state.getNation(1).nextFoundingFather == fatherIdx);
+
+    // French (1) elects Peter Minuit first
+    CongressSystem::electFather(state, Colonize::Nation::French, father, gameData);
+    assert(state.hasFoundingFather(1, father));
+    assert(!state.hasFoundingFather(0, father));
+    // Header records first claimer (French = 1)
+    assert(state.getFoundingFatherOwner(father) == 1);
+    // English nomination must NOT be cancelled
+    assert(state.getNation(0).nextFoundingFather == fatherIdx);
+
+    // Peter Minuit must still be eligible for English (0) and Spanish (2), but NOT French (1)
+    auto engCandidates = CongressSystem::getEligibleCandidates(state, Colonize::Nation::English, gameData);
+    auto fraCandidates = CongressSystem::getEligibleCandidates(state, Colonize::Nation::French, gameData);
+    bool fraHasMinuit = false;
+    for (auto c : fraCandidates) {
+        if (c == father) fraHasMinuit = true;
+    }
+    assert(!fraHasMinuit);
+
+    // English (0) also elects Peter Minuit
+    CongressSystem::electFather(state, Colonize::Nation::English, father, gameData);
+    assert(state.hasFoundingFather(0, father));
+    assert(state.hasFoundingFather(1, father));
+    // First-claimer header entry stays French (1), matching VICEROY.EXE:0x3bab6..0x3bac7
+    assert(state.getFoundingFatherOwner(father) == 1);
+
+    // Both nations get Congress score credit (+5) and round-trip through SaveGame
+    auto saved = state.toSaveGame();
+    auto reloaded = GameState::loadFromSaveGame(saved);
+    assert(reloaded != nullptr);
+    assert(reloaded->hasFoundingFather(0, father));
+    assert(reloaded->hasFoundingFather(1, father));
+    assert(!reloaded->hasFoundingFather(2, father));
+    assert(reloaded->getFoundingFatherOwner(father) == 1);
+
+    // Revoking from French (1) leaves English (0) intact and updates first-claimer record
+    state.setNationFoundingFather(1, father, false);
+    assert(!state.hasFoundingFather(1, father));
+    assert(state.hasFoundingFather(0, father));
+    assert(state.getFoundingFatherOwner(father) == 0);
+
+    std::cout << "[PASS] testPerNationIndependence" << std::endl;
+}
+
 int main() {
     testElectionCurve();
     testNominationAndElection();
+    testPerNationIndependence();
     testImmediateTraits();
     testCongressScreenTransitions();
     std::cout << "All CongressSystem unit tests passed!" << std::endl;

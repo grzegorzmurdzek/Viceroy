@@ -20,6 +20,7 @@
 #include "managers/AssetManager.h"
 #include "models/Colony.h"
 #include "screens/ClosingCelebrationScreen.h"
+#include "screens/KingThroneScreen.h"
 #include "screens/ColonizopediaScreen.h"
 #include "screens/ColonyAdviserScreen.h"
 #include "screens/ColonyScreen.h"
@@ -127,14 +128,28 @@ void GameScreen::onEnter() {
 
   updateMenuItemState();
 
-  if (gameState().getTurn() == 1 && getGameData()) {
-    std::string shipName;
-    if (const auto *u = gameState().getUnit(gameState().getActiveUnitIndex())) {
-      if (const auto *ut = getGameData()->getUnitByIndex(u->type)) {
-        shipName = ut->name;
+  auto triggerInitialTutorial = [this]() {
+    if (gameState().getTurn() == 1 && getGameData()) {
+      std::string shipName;
+      if (const auto *u = gameState().getUnit(gameState().getActiveUnitIndex())) {
+        if (const auto *ut = getGameData()->getUnitByIndex(u->type)) {
+          shipName = ut->name;
+        }
       }
+      triggerTutorialHint(1, {{"%STRING0", shipName}});
     }
-    triggerTutorialHint(1, {{"%STRING0", shipName}});
+  };
+
+  if (_showNewGameKingAudience) {
+    _showNewGameKingAudience = false;
+    pushScreen(std::make_unique<KingThroneScreen>(
+        KingThroneScene::NewGameAudience,
+        gameState().getHumanNation(),
+        std::string{},
+        triggerInitialTutorial,
+        true));
+  } else {
+    triggerInitialTutorial();
   }
 }
 
@@ -167,6 +182,7 @@ void GameScreen::onResume() {
 void GameScreen::onExit() {
   _processingAutoMoves = false;
   cancelAITurnPhase();
+  cancelMercenaryDeliveryAnimation();
   cancelUnitMoveAnimation();
   cleanupCursors();
   _sidePanel.getMiniMap().cancelDrag();
@@ -193,44 +209,71 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
   }
 
   if (_activeDialog && _activeDialog->getName() == "COMBAT ANALYSIS") {
+    auto clearCombatAnalysisState = [this]() {
+      _activeCombatIsAIAttack = false;
+      _activeCombatAttackerIndex = -1;
+      _activeCombatOdds.reset();
+      _activeCombatIntent.reset();
+      _activeCombatAttackerSnapshot.reset();
+      _activeCombatDefenderSnapshot.reset();
+    };
+
+    if (_activeCombatIsAIAttack) {
+      const bool shouldDismiss =
+          (event.type == SDL_MOUSEBUTTONUP &&
+           (event.button.button == SDL_BUTTON_LEFT ||
+            event.button.button == SDL_BUTTON_RIGHT)) ||
+          (event.type == SDL_KEYDOWN &&
+           (event.key.keysym.sym == SDLK_RETURN ||
+            event.key.keysym.sym == SDLK_KP_ENTER ||
+            event.key.keysym.sym == SDLK_SPACE ||
+            event.key.keysym.sym == SDLK_a ||
+            event.key.keysym.sym == SDLK_ESCAPE));
+      if (shouldDismiss) {
+        auto onDismiss = std::move(_activeCombatOnDismiss);
+        _activeCombatOnDismiss = nullptr;
+        closeActiveDialog();
+        clearCombatAnalysisState();
+        if (onDismiss) {
+          onDismiss();
+        }
+      }
+      return ScreenResult::Continue;
+    }
+
+    auto confirmPlayerAttack = [this, &clearCombatAnalysisState]() {
+      if (_activeCombatOdds.has_value() && getGameData()) {
+        const CombatOdds odds = *_activeCombatOdds;
+        const int attackerIdx = _activeCombatAttackerIndex;
+        const int targetX = _activeCombatTargetX;
+        const int targetY = _activeCombatTargetY;
+        _activeCombatOnDismiss = nullptr;
+        closeActiveDialog();
+        clearCombatAnalysisState();
+        resolveAndAnimateCombat(attackerIdx, targetX, targetY, odds);
+      }
+    };
+
+    auto cancelPlayerAttack = [this, &clearCombatAnalysisState]() {
+      _activeCombatOnDismiss = nullptr;
+      closeActiveDialog();
+      clearCombatAnalysisState();
+    };
+
     if (event.type == SDL_MOUSEBUTTONUP) {
       if (event.button.button == SDL_BUTTON_LEFT) {
-        if (_activeCombatOdds.has_value() && getGameData()) {
-          CombatOdds odds = *_activeCombatOdds;
-          closeActiveDialog();
-          _activeCombatOdds.reset();
-          _activeCombatIntent.reset();
-          CombatResult result =
-              CombatSystem::resolveCombat(gameState(), *getGameData(), odds);
-          presentCombatResultDialog(result);
-          return ScreenResult::Continue;
-        }
+        confirmPlayerAttack();
       } else if (event.button.button == SDL_BUTTON_RIGHT) {
-        closeActiveDialog();
-        _activeCombatOdds.reset();
-        _activeCombatIntent.reset();
-        return ScreenResult::Continue;
+        cancelPlayerAttack();
       }
     } else if (event.type == SDL_KEYDOWN) {
       if (event.key.keysym.sym == SDLK_RETURN ||
           event.key.keysym.sym == SDLK_KP_ENTER ||
           event.key.keysym.sym == SDLK_SPACE ||
           event.key.keysym.sym == SDLK_a) {
-        if (_activeCombatOdds.has_value() && getGameData()) {
-          CombatOdds odds = *_activeCombatOdds;
-          closeActiveDialog();
-          _activeCombatOdds.reset();
-          _activeCombatIntent.reset();
-          CombatResult result =
-              CombatSystem::resolveCombat(gameState(), *getGameData(), odds);
-          presentCombatResultDialog(result);
-          return ScreenResult::Continue;
-        }
+        confirmPlayerAttack();
       } else if (event.key.keysym.sym == SDLK_ESCAPE) {
-        closeActiveDialog();
-        _activeCombatOdds.reset();
-        _activeCombatIntent.reset();
-        return ScreenResult::Continue;
+        cancelPlayerAttack();
       }
     }
     return ScreenResult::Continue;
@@ -421,6 +464,16 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
         !event.key.repeat &&
         !_activeDialog && !_pendingDialog) {
       skipAITurnAnimations();
+    }
+    return ScreenResult::Continue;
+  }
+
+  if (_mercDeliveryAnim.active) {
+    if (event.type == SDL_KEYDOWN &&
+        (event.key.keysym.sym == SDLK_SPACE || event.key.keysym.sym == SDLK_ESCAPE) &&
+        !event.key.repeat &&
+        !_activeDialog && !_pendingDialog) {
+      finishMercenaryDeliveryAnimation(true);
     }
     return ScreenResult::Continue;
   }
@@ -942,6 +995,11 @@ ScreenResult GameScreen::update(float deltaTime) {
     return ScreenResult::Continue;
   }
 
+  if (_mercDeliveryAnim.active) {
+    updateMercenaryDeliveryAnimation(deltaTime);
+    return ScreenResult::Continue;
+  }
+
   if (isUnitMoveAnimating()) {
     updateUnitMoveAnimation(deltaTime);
   } else if (gameState().hasPendingNewWorldDiscovery()) {
@@ -1380,7 +1438,11 @@ void GameScreen::reduce(const Action &action) {
             Colony::canAddUnitToColony(cols[i], active, gameState())) {
           const int cx = cols[i].x;
           const int cy = cols[i].y;
-          if (Colony::addUnitToColony(cols[i], gameState(), active) >= 0) {
+          const int newCitizenIdx =
+              Colony::addUnitToColony(cols[i], gameState(), active);
+          if (newCitizenIdx >= 0) {
+            Colony::autoAssignCitizen(cols[i], newCitizenIdx, gameState(),
+                                      getGameData().get());
             gameState().updateUnitLayer1Bit(cx, cy);
             _mapViewport.markMapDirty();
             focusNextMovableUnit();
@@ -2482,6 +2544,7 @@ void GameScreen::startUnitMoveAnimation(
   _moveAnim.pendingBombardment = false;
   _moveAnim.pendingBombardResult = {};
   _moveAnim.pendingWoodcut.reset();
+  _moveAnim.pendingMetEuropeanNation = -1;
   _moveAnim.pendingNativeContacts.clear();
   _moveAnim.phase = UnitMoveAnimation::Phase::Translating;
 
@@ -2644,6 +2707,7 @@ void GameScreen::updateUnitMoveAnimation(float deltaTime) {
             if (contactRes.woodcut.has_value()) {
               if (!_moveAnim.pendingWoodcut.has_value()) {
                 _moveAnim.pendingWoodcut = *contactRes.woodcut;
+                _moveAnim.pendingMetEuropeanNation = contactRes.metEuropeanNation;
               } else {
                 _queuedWoodcuts.push_back(*contactRes.woodcut);
               }
@@ -2733,6 +2797,8 @@ void GameScreen::finishUnitMoveAnimation() {
 
   std::optional<WoodcutEvent> pendingWoodcut = _moveAnim.pendingWoodcut;
   _moveAnim.pendingWoodcut.reset();
+  int pendingMetEuropeanNation = _moveAnim.pendingMetEuropeanNation;
+  _moveAnim.pendingMetEuropeanNation = -1;
   std::vector<int> pendingNativeContacts =
       std::move(_moveAnim.pendingNativeContacts);
   _moveAnim.pendingNativeContacts.clear();
@@ -2822,6 +2888,7 @@ void GameScreen::finishUnitMoveAnimation() {
       auto contactRes = TurnSystem::checkMapExploreMilestonesWithContacts(
           gameState(), checkX, checkY, isNaval, static_cast<int>(u->owner));
       pendingWoodcut = contactRes.woodcut;
+      pendingMetEuropeanNation = contactRes.metEuropeanNation;
       for (int tId : contactRes.newlyMetTribes) {
         if (std::find(pendingNativeContacts.begin(),
                       pendingNativeContacts.end(),
@@ -3057,20 +3124,30 @@ void GameScreen::finishUnitMoveAnimation() {
   bool openedModal = openedOtherModal || handledVillageWithWoodcut;
   if (pendingWoodcut.has_value()) {
     openedModal = true;
+    const Colonize::MusicId woodcutMusic =
+        (*pendingWoodcut == WoodcutEvent::MeetingFellowEuropeans &&
+         pendingMetEuropeanNation >= 0 &&
+         pendingMetEuropeanNation < Colonize::NUM_NATIONS)
+            ? Colonize::getNationalAnthem(
+                  static_cast<uint8_t>(pendingMetEuropeanNation))
+            : Colonize::MusicId::None;
     const bool advanceFocusOnDismiss =
         _processingAutoMoves ||
         ((shouldFocusNext || isTradeRoute) && !_aiPlayback.active);
     if (!openedOtherModal && advanceFocusOnDismiss) {
       pushScreen(std::make_unique<WoodcutScreen>(
-          *pendingWoodcut, "", "", [this]() {
+          *pendingWoodcut, "", "",
+          [this]() {
             if (_processingAutoMoves) {
               processNextAutoMoveUnit();
             } else if (!_aiPlayback.active) {
               focusNextMovableUnit();
             }
-          }));
+          },
+          woodcutMusic));
     } else {
-      pushScreen(std::make_unique<WoodcutScreen>(*pendingWoodcut));
+      pushScreen(std::make_unique<WoodcutScreen>(
+          *pendingWoodcut, "", "", nullptr, woodcutMusic));
     }
   }
 
@@ -3385,6 +3462,172 @@ void GameScreen::cancelAITurnPhase() {
   _mapViewport.clearAnimatingUnit();
 }
 
+void GameScreen::startMercenaryDeliveryAnimation(
+    const MercenaryDeliveryResult &result, uint8_t nation) {
+  cancelMercenaryDeliveryAnimation();
+
+  _mercDeliveryAnim.active = true;
+  _mercDeliveryAnim.phase = MercenaryDeliveryAnimState::Phase::WaitingForDialog;
+  _mercDeliveryAnim.shipX = result.target.shipX;
+  _mercDeliveryAnim.shipY = result.target.shipY;
+  _mercDeliveryAnim.colonyX = result.target.colonyX;
+  _mercDeliveryAnim.colonyY = result.target.colonyY;
+  _mercDeliveryAnim.departX = result.target.departX;
+  _mercDeliveryAnim.departY = result.target.departY;
+  _mercDeliveryAnim.currentUnitIdx = -1;
+  _mercDeliveryAnim.elapsed = 0.0f;
+  _mercDeliveryAnim.duration = gameState().isFastPieceSlideEnabled()
+                                   ? kUnitMoveFastTranslationDurationSec
+                                   : kUnitMoveTranslationDurationSec;
+
+  // Snapshot units for visual-only animation so GameState stays 100% clean
+  _mercDeliveryAnim.renderUnits = gameState().getUnits();
+  _mercDeliveryAnim.pendingLandUnits.clear();
+  for (int uIdx : result.spawnedUnitIndices) {
+    if (uIdx >= 0 &&
+        uIdx < static_cast<int>(_mercDeliveryAnim.renderUnits.size())) {
+      // Hide newly spawned mercenaries until each unit disembarks from the ship
+      _mercDeliveryAnim.renderUnits[uIdx].type = 0xFF;
+      _mercDeliveryAnim.pendingLandUnits.push_back(uIdx);
+    }
+  }
+
+  // Append temporary visual Man-O'-War carrying the mercenaries at (shipX, shipY)
+  // (MS-DOS VICEROY.EXE:0x3D546: type=0x12 ManOWar, owner=humanNation)
+  Colonize::UnitData tempShip{};
+  tempShip.type = static_cast<uint8_t>(Colonize::UnitType::ManOWar);
+  tempShip.owner = nation;
+  tempShip.x = static_cast<uint16_t>(result.target.shipX);
+  tempShip.y = static_cast<uint16_t>(result.target.shipY);
+  tempShip.order = UnitActionSystem::kOrderNone;
+  _mercDeliveryAnim.shipRenderIdx =
+      static_cast<int>(_mercDeliveryAnim.renderUnits.size());
+  _mercDeliveryAnim.renderUnits.push_back(tempShip);
+
+  _mapViewport.setUnitRenderOverride(&_mercDeliveryAnim.renderUnits);
+  _mapViewport.setSelectedTile(result.target.colonyX, result.target.colonyY);
+  _mapViewport.centerOnTile(result.target.colonyX, result.target.colonyY);
+  _mapViewport.markMapDirty();
+}
+
+void GameScreen::updateMercenaryDeliveryAnimation(float deltaTime) {
+  if (!_mercDeliveryAnim.active) {
+    return;
+  }
+
+  if (_mercDeliveryAnim.phase ==
+      MercenaryDeliveryAnimState::Phase::WaitingForDialog) {
+    _mercDeliveryAnim.phase = MercenaryDeliveryAnimState::Phase::Disembarking;
+    _mercDeliveryAnim.elapsed = 0.0f;
+  }
+
+  if (_mercDeliveryAnim.phase ==
+      MercenaryDeliveryAnimState::Phase::Disembarking) {
+    if (_mercDeliveryAnim.currentUnitIdx < 0) {
+      if (_mercDeliveryAnim.pendingLandUnits.empty()) {
+        // All mercenaries have landed; now sail the temporary ship away if possible
+        if (_mercDeliveryAnim.departX >= 0 && _mercDeliveryAnim.departY >= 0 &&
+            _mercDeliveryAnim.shipRenderIdx >= 0) {
+          _mercDeliveryAnim.phase =
+              MercenaryDeliveryAnimState::Phase::ShipDeparting;
+          _mercDeliveryAnim.elapsed = 0.0f;
+          _mapViewport.setAnimatingUnit(
+              _mercDeliveryAnim.shipRenderIdx,
+              static_cast<float>(_mercDeliveryAnim.shipX),
+              static_cast<float>(_mercDeliveryAnim.shipY));
+          _mapViewport.markMapDirty();
+          return;
+        }
+        finishMercenaryDeliveryAnimation(true);
+        return;
+      }
+
+      const int nextIdx = _mercDeliveryAnim.pendingLandUnits.front();
+      _mercDeliveryAnim.pendingLandUnits.pop_front();
+      const auto *realUnit = gameState().getUnit(nextIdx);
+      if (!realUnit || nextIdx < 0 ||
+          nextIdx >= static_cast<int>(_mercDeliveryAnim.renderUnits.size())) {
+        return;
+      }
+      _mercDeliveryAnim.renderUnits[nextIdx] = *realUnit;
+      _mercDeliveryAnim.renderUnits[nextIdx].x =
+          static_cast<uint16_t>(_mercDeliveryAnim.shipX);
+      _mercDeliveryAnim.renderUnits[nextIdx].y =
+          static_cast<uint16_t>(_mercDeliveryAnim.shipY);
+      _mercDeliveryAnim.currentUnitIdx = nextIdx;
+      _mercDeliveryAnim.elapsed = 0.0f;
+      _mapViewport.setAnimatingUnit(
+          nextIdx, static_cast<float>(_mercDeliveryAnim.shipX),
+          static_cast<float>(_mercDeliveryAnim.shipY));
+      _mapViewport.markMapDirty();
+      return;
+    }
+
+    _mercDeliveryAnim.elapsed += deltaTime;
+    const float dur = std::max(0.01f, _mercDeliveryAnim.duration);
+    const float t = std::clamp(_mercDeliveryAnim.elapsed / dur, 0.0f, 1.0f);
+    const float curX = static_cast<float>(_mercDeliveryAnim.shipX) +
+                       t * static_cast<float>(_mercDeliveryAnim.colonyX -
+                                              _mercDeliveryAnim.shipX);
+    const float curY = static_cast<float>(_mercDeliveryAnim.shipY) +
+                       t * static_cast<float>(_mercDeliveryAnim.colonyY -
+                                              _mercDeliveryAnim.shipY);
+    _mapViewport.setAnimatingUnit(_mercDeliveryAnim.currentUnitIdx, curX, curY);
+    _mapViewport.markMapDirty();
+
+    if (_mercDeliveryAnim.elapsed >= dur) {
+      const int doneIdx = _mercDeliveryAnim.currentUnitIdx;
+      if (doneIdx >= 0 &&
+          doneIdx < static_cast<int>(_mercDeliveryAnim.renderUnits.size())) {
+        _mercDeliveryAnim.renderUnits[doneIdx].x =
+            static_cast<uint16_t>(_mercDeliveryAnim.colonyX);
+        _mercDeliveryAnim.renderUnits[doneIdx].y =
+            static_cast<uint16_t>(_mercDeliveryAnim.colonyY);
+      }
+      _mercDeliveryAnim.currentUnitIdx = -1;
+      _mapViewport.clearAnimatingUnit();
+      _mapViewport.markMapDirty();
+    }
+    return;
+  }
+
+  if (_mercDeliveryAnim.phase ==
+      MercenaryDeliveryAnimState::Phase::ShipDeparting) {
+    _mercDeliveryAnim.elapsed += deltaTime;
+    const float dur = std::max(0.01f, _mercDeliveryAnim.duration);
+    const float t = std::clamp(_mercDeliveryAnim.elapsed / dur, 0.0f, 1.0f);
+    const float curX = static_cast<float>(_mercDeliveryAnim.shipX) +
+                       t * static_cast<float>(_mercDeliveryAnim.departX -
+                                              _mercDeliveryAnim.shipX);
+    const float curY = static_cast<float>(_mercDeliveryAnim.shipY) +
+                       t * static_cast<float>(_mercDeliveryAnim.departY -
+                                              _mercDeliveryAnim.shipY);
+    _mapViewport.setAnimatingUnit(_mercDeliveryAnim.shipRenderIdx, curX, curY);
+    _mapViewport.markMapDirty();
+
+    if (_mercDeliveryAnim.elapsed >= dur) {
+      finishMercenaryDeliveryAnimation(true);
+    }
+  }
+}
+
+void GameScreen::finishMercenaryDeliveryAnimation(bool continueTurnAlerts) {
+  cancelMercenaryDeliveryAnimation();
+  _mapViewport.markMapDirty();
+  if (continueTurnAlerts) {
+    processNextTurnAlert();
+  }
+}
+
+void GameScreen::cancelMercenaryDeliveryAnimation() {
+  if (!_mercDeliveryAnim.active && _mercDeliveryAnim.renderUnits.empty()) {
+    return;
+  }
+  _mercDeliveryAnim = MercenaryDeliveryAnimState{};
+  _mapViewport.setUnitRenderOverride(nullptr);
+  _mapViewport.clearAnimatingUnit();
+}
+
 void GameScreen::skipAITurnAnimations() {
   if (!_aiPlayback.active) {
     return;
@@ -3567,32 +3810,51 @@ void GameScreen::advanceAITurnPhase() {
       ++_aiPlayback.movesConsumed;
 
       const int matchIdx = findPlaybackUnitIndex(ev);
-      auto applyPlaybackPositionUpdate = [this](int idx, const AI::AIMoveEvent &moveEv) {
-        applyAIPlaybackMoveUpdate(idx, moveEv);
+      auto startOrAdvanceAIMove = [this, matchIdx](const AI::AIMoveEvent &moveEv) {
+        if (_aiPlayback.skipAnimations || !moveEv.visibleToHuman) {
+          if (!moveEv.isCombat) {
+            applyAIPlaybackMoveUpdate(matchIdx, moveEv);
+          }
+          advanceAITurnPhase();
+          return;
+        }
+
+        _mapViewport.setUnitRenderOverride(&_aiPlayback.playbackUnits);
+        _mapViewport.ensureMoveVisibleInViewport(moveEv.fromX, moveEv.fromY,
+                                                 moveEv.toX, moveEv.toY);
+        _aiPlayback.animatingMove = true;
+        _aiPlayback.currentMove = moveEv;
+        _aiPlayback.hiddenPlaybackIdx = matchIdx;
+        _aiPlayback.elapsed = 0.0f;
+        float unusedPause = 0.0f;
+        getEffectiveMoveDurations(_aiPlayback.duration, unusedPause);
+
+        _mapViewport.setAnimatingUnitSnapshot(
+            moveEv.unitSnapshot, static_cast<float>(moveEv.fromX),
+            static_cast<float>(moveEv.fromY), matchIdx);
+        _mapViewport.markMapDirty();
       };
+
+      if (ev.isCombat && ev.involvesHumanDefender && ev.combatOdds.has_value() &&
+          gameState().isCombatAnalysisEnabled()) {
+        _mapViewport.setUnitRenderOverride(&_aiPlayback.playbackUnits);
+        _mapViewport.ensureMoveVisibleInViewport(ev.fromX, ev.fromY, ev.toX,
+                                                 ev.toY);
+        _mapViewport.markMapDirty();
+        promptAICombatAnalysisDialog(ev, [startOrAdvanceAIMove, ev]() {
+          startOrAdvanceAIMove(ev);
+        });
+        return;
+      }
 
       if (_aiPlayback.skipAnimations || !ev.visibleToHuman) {
         if (!ev.isCombat) {
-          applyPlaybackPositionUpdate(matchIdx, ev);
+          applyAIPlaybackMoveUpdate(matchIdx, ev);
         }
         continue;
       }
 
-      _mapViewport.setUnitRenderOverride(&_aiPlayback.playbackUnits);
-      _mapViewport.ensureMoveVisibleInViewport(ev.fromX, ev.fromY, ev.toX,
-                                               ev.toY);
-      _aiPlayback.animatingMove = true;
-      _aiPlayback.currentMove = ev;
-      _aiPlayback.hiddenPlaybackIdx = matchIdx;
-      _aiPlayback.elapsed = 0.0f;
-      float unusedPause = 0.0f;
-      getEffectiveMoveDurations(_aiPlayback.duration, unusedPause);
-
-      _mapViewport.setAnimatingUnitSnapshot(ev.unitSnapshot,
-                                            static_cast<float>(ev.fromX),
-                                            static_cast<float>(ev.fromY),
-                                            matchIdx);
-      _mapViewport.markMapDirty();
+      startOrAdvanceAIMove(ev);
       return;
     }
 
@@ -3655,9 +3917,13 @@ void GameScreen::advanceAITurnPhase() {
     }
 
     const bool anyVisibleMove =
-        !_aiPlayback.skipAnimations &&
         std::any_of(rep.visibleMoves.begin(), rep.visibleMoves.end(),
-                    [](const AI::AIMoveEvent &ev) { return ev.visibleToHuman; });
+                    [&](const AI::AIMoveEvent &ev) {
+                      return (!_aiPlayback.skipAnimations && ev.visibleToHuman) ||
+                             (ev.isCombat && ev.involvesHumanDefender &&
+                              ev.combatOdds.has_value() &&
+                              gameState().isCombatAnalysisEnabled());
+                    });
     if (anyVisibleMove) {
       for (const auto &ev : rep.visibleMoves) {
         _aiPlayback.pendingMoves.push_back(ev);
@@ -3897,6 +4163,17 @@ void GameScreen::presentAIDiplomacyPrompt(
   if (prompt.kind == AI::AIDiplomacyPromptKind::NativeFirstContact) {
     presentNativeFirstContactQueue({prompt.tribeId}, invokeDone);
     return;
+  }
+
+  if ((prompt.kind == AI::AIDiplomacyPromptKind::EuropeanFirstContact ||
+       prompt.kind == AI::AIDiplomacyPromptKind::EuropeanAudience) &&
+      getSoundManager() &&
+      prompt.actorNation >= 0 && prompt.actorNation < Colonize::NUM_NATIONS) {
+    const auto anthem =
+        Colonize::getNationalAnthem(static_cast<uint8_t>(prompt.actorNation));
+    if (anthem != Colonize::MusicId::None) {
+      getSoundManager()->playEventMusic(anthem);
+    }
   }
 
   if (!getDialogManager() || prompt.dialogName.empty()) {
@@ -4223,7 +4500,8 @@ void GameScreen::processNextTurnAlert() {
         closeActiveDialog();
         if (optIdx == 1) { // Pay
           const auto nation = gameState().getHumanNation();
-          if (!gameState().canCreateUnit(3)) {
+          const int neededUnits = std::max(1, alert.mercenaryPackage.totalUnitCount());
+          if (!gameState().canCreateUnit(neededUnits)) {
             auto capDlg = getDialogManager()
                               ? getDialogManager()->createDialog("TOOMANYUNITS")
                               : nullptr;
@@ -4239,11 +4517,23 @@ void GameScreen::processNextTurnAlert() {
             processNextTurnAlert();
             return;
           }
+          MercenaryDeliveryResult deliveryResult;
+          bool purchased = false;
           if (getGameData()) {
-            CombatSystem::executeMercenaryPurchase(gameState(), *getGameData(),
-                                                   static_cast<uint8_t>(nation),
-                                                   alert.mercenaryPackage);
+            purchased = CombatSystem::executeMercenaryPurchase(
+                gameState(), *getGameData(), static_cast<uint8_t>(nation),
+                alert.mercenaryPackage, &deliveryResult);
           }
+          if (!purchased) {
+            processNextTurnAlert();
+            return;
+          }
+
+          // Center map on the player's colony and show the temporary transport ship
+          // (MS-DOS VICEROY.EXE:0x3D53D..0x3D5E3)
+          startMercenaryDeliveryAnimation(deliveryResult,
+                                          static_cast<uint8_t>(nation));
+
           auto confirmDlg = getDialogManager()
                                 ? getDialogManager()->createDialog("MERCS")
                                 : nullptr;
@@ -4256,13 +4546,34 @@ void GameScreen::processNextTurnAlert() {
             cspec.options.push_back(okOpt);
             confirmDlg = std::make_unique<Dialog>(cspec);
           }
-          confirmDlg->setPlaceholder("%STRING0", alert.placeholderString2);
-          confirmDlg->setPlaceholder("%STRING1", alert.placeholderString1);
+          // Authentic DOS @MERCS: "%STRING1 mercenaries arrive in %STRING0."
+          // %STRING0 = colony name, %STRING1 = offering nation's nationality
+          confirmDlg->setPlaceholder("%STRING0", deliveryResult.target.colonyName);
+          confirmDlg->setPlaceholder("%STRING1", alert.placeholderString2);
           confirmDlg->setOptionActivatedCallback([this](Dialog &, int) {
             closeActiveDialog();
-            processNextTurnAlert();
+            if (_mercDeliveryAnim.active &&
+                _mercDeliveryAnim.phase ==
+                    MercenaryDeliveryAnimState::Phase::WaitingForDialog) {
+              _mercDeliveryAnim.phase =
+                  MercenaryDeliveryAnimState::Phase::Disembarking;
+              _mercDeliveryAnim.elapsed = 0.0f;
+            } else {
+              processNextTurnAlert();
+            }
           });
           setActiveDialog(std::move(confirmDlg));
+          _activeDialogOnDismiss = [this]() {
+            if (_mercDeliveryAnim.active &&
+                _mercDeliveryAnim.phase ==
+                    MercenaryDeliveryAnimState::Phase::WaitingForDialog) {
+              _mercDeliveryAnim.phase =
+                  MercenaryDeliveryAnimState::Phase::Disembarking;
+              _mercDeliveryAnim.elapsed = 0.0f;
+            } else {
+              processNextTurnAlert();
+            }
+          };
           _mapViewport.markMapDirty();
         } else {
           processNextTurnAlert();
@@ -4343,8 +4654,15 @@ void GameScreen::processNextTurnAlert() {
         dlg->setPlaceholder("%STRING0", alert.placeholderString0);
         dlg->setPlaceholder("%STRING1", alert.placeholderString1);
         auto onWin = [this]() {
-          pushScreen(std::make_unique<ClosingCelebrationScreen>(
-              [this]() { presentEndgameScoreAndExit(true, true); }));
+          pushScreen(std::make_unique<KingThroneScreen>(
+              KingThroneScene::KingLose,
+              gameState().getHumanNation(),
+              std::string{},
+              [this]() {
+                pushScreen(std::make_unique<ClosingCelebrationScreen>(
+                    [this]() { presentEndgameScoreAndExit(true, true); }));
+              },
+              false));
         };
         _activeDialogOnDismiss = onWin;
         dlg->setOptionActivatedCallback([this, onWin](Dialog &, int) {
@@ -4375,10 +4693,23 @@ void GameScreen::processNextTurnAlert() {
                alert.kind == TurnAlertKind::RevolutionDefeatPopulation ||
                alert.kind == TurnAlertKind::LoseNoColonies) {
       playEventMusic(MusicTrack::DefeatLoss);
+      const bool isRevolutionDefeat =
+          (alert.kind != TurnAlertKind::LoseNoColonies);
       dlg = getDialogManager() ? getDialogManager()->createDialog(alert.dialogName)
                                : nullptr;
       if (dlg) {
-        auto onLose = [this]() { presentEndgameScoreAndExit(false, false); };
+        auto onLose = [this, isRevolutionDefeat]() {
+          if (isRevolutionDefeat) {
+            pushScreen(std::make_unique<KingThroneScreen>(
+                KingThroneScene::KingWin,
+                gameState().getHumanNation(),
+                std::string{},
+                [this]() { presentEndgameScoreAndExit(false, false); },
+                false));
+          } else {
+            presentEndgameScoreAndExit(false, false);
+          }
+        };
         _activeDialogOnDismiss = onLose;
         dlg->setOptionActivatedCallback([this, onLose](Dialog &, int) {
           closeActiveDialog();

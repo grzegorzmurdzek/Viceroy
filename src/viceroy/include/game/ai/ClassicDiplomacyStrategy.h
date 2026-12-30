@@ -45,6 +45,21 @@ public:
         const IEuropeanPersonality& personality
     ) override;
 
+    /**
+     * Ensures SaveGameHeader::kingRefNation points to a dedicated Withdrawn
+     * European nation slot (never sharing a slot with an active AI rival).
+     * If no Withdrawn slot exists and >= 2 active AI powers remain, runs the
+     * War of the Spanish Succession transfer (OVL06:0d3c) and optionally fills
+     * outPrompt with the @SUCCESSION announcement.
+     * @return true if a Spanish Succession transfer was executed.
+     */
+    static bool ensureKingRefNationSlot(
+        GameState& state,
+        const Colonize::GameData& gameData,
+        AIDiplomacyPrompt* outPrompt = nullptr,
+        bool requireThresholds = false
+    );
+
 private:
     void evaluateAIvsAIDiplomacyTick(AIContext& ctx);
     void evaluateSpanishSuccession(AIContext& ctx) const;

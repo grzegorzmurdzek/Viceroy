@@ -124,9 +124,22 @@ A save file named %STRING0 already exists. Overwrite it?
 @advisor=none
 Play Animated Sequence
 @options
+~Royal Audience (1492 Intro)... @id=seq_king_intro
 ~King's Audience (Tax Demand) @id=seq_king_audience
+King ~Loses (Independence Won)... @id=seq_king_lose
+King ~Victorious (Revolution Lost)... @id=seq_king_win
 ~Opening Cinematic @id=seq_opening_cinematic
 ~Declaration of Independence @id=seq_declaration
 ~Closing Celebration @id=seq_closing_celebration
+
+@VICEROY_SEQUENCE_NATION
+@width=200
+@advisor=none
+Select Country Variation
+@options
+~England @id=nat_english
+~France @id=nat_french
+~Spain @id=nat_spanish
+~Netherlands @id=nat_dutch
 
 @END

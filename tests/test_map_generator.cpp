@@ -11,6 +11,7 @@
 
 #include "colonize/GameData.h"
 #include "colonize/Map.h"
+#include "colonize/PhysSprites.h"
 #include "colonize/SaveGame.h"
 #include "game/CombatSystem.h"
 #include "game/FogOfWarSystem.h"
@@ -26,6 +27,7 @@
 #include "game/mapgen/TribePlacementSystem.h"
 #include "models/Colony.h"
 #include "rendering/TileRenderer.h"
+#include "widgets/SidePanelWidget.h"
 #include "TestFixturePaths.h"
 
 namespace {
@@ -1129,6 +1131,196 @@ void testTribePlacementIdempotency() {
     std::cout << "[PASS] testTribePlacementIdempotency" << std::endl;
 }
 
+void verifyPrimeResourcesMatchTerrain(const Viceroy::GameState& state, const Colonize::GameData* gameData) {
+    const int w = state.getMapWidth();
+    const int h = state.getMapHeight();
+    for (int y = 1; y < h - 1; ++y) {
+        for (int x = 1; x < w - 1; ++x) {
+            const uint8_t l0 = state.getTile(0, x, y).full;
+            const int sprite = Viceroy::TileRenderer::getResourceSpriteIndex(state, x, y);
+            const int resIdx = Viceroy::Colony::getPrimeResourceAtTile(x, y, state, gameData);
+            const auto resStrs = Viceroy::SidePanelWidget::getTerrainResourceStrings(x, y, state, gameData, nullptr);
+
+            if (sprite == Colonize::PhysSpecial::LostCityRumour) {
+                assert(!Colonize::isArcticTile(l0) && !Colonize::isWaterTile(l0));
+                continue;
+            }
+
+            const bool isArctic = Colonize::isArcticTile(l0);
+            const bool isWater = Colonize::isWaterTile(l0);
+            const bool isMountain = !isArctic && !isWater && (l0 & 0xA0) == 0xA0;
+            const bool isHill = !isArctic && !isWater && (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+            const uint8_t forestBits = l0 & Colonize::TerrainFeature::ForestMask;
+            const bool isForest = !isArctic && !isWater && !isMountain && !isHill &&
+                                  (forestBits == Colonize::TerrainFeature::LightForest ||
+                                   forestBits == Colonize::TerrainFeature::HeavyForest);
+            const int base = l0 & Colonize::TerrainFeature::TerrainTypeMask;
+
+            if (isArctic) {
+                assert(sprite == -1);
+                assert(resIdx == -1);
+                assert(resStrs.empty());
+                continue;
+            }
+            if (isWater) {
+                if (base == 2) {
+                    // Sea Lane never hosts Fishery
+                    assert(sprite == -1);
+                    assert(resIdx == -1);
+                    assert(resStrs.empty());
+                } else if (sprite != -1) {
+                    assert(sprite == Colonize::PhysResource::Fishery);
+                    assert(resIdx == 7);
+                } else {
+                    assert(resIdx == -1);
+                }
+                continue;
+            }
+            if (isMountain) {
+                if (sprite != -1) {
+                    assert(sprite == Colonize::PhysResource::BigSilver ||
+                           sprite == Colonize::PhysResource::SmallSilver);
+                    assert(resIdx == 12 || resIdx == 0);
+                } else {
+                    assert(resIdx == -1);
+                }
+                continue;
+            }
+            if (isHill) {
+                if (sprite != -1) {
+                    assert(sprite == Colonize::PhysResource::OreDeposit);
+                    assert(resIdx == 13);
+                } else {
+                    assert(resIdx == -1);
+                }
+                continue;
+            }
+            if (sprite == Colonize::PhysResource::Pine || resIdx == 10 || resIdx == 11) {
+                // Prime Timber ONLY on Conifer (4) or Tropical (5) Forest
+                assert(isForest && (base == 4 || base == 5));
+                assert(sprite == Colonize::PhysResource::Pine);
+                assert(resIdx == 10 || resIdx == 11);
+            }
+            assert((sprite == -1) == (resIdx == -1));
+            assert((sprite == -1) == resStrs.empty());
+        }
+    }
+}
+
+void testPrimeResourcePlacementInvariants() {
+    Colonize::GameData gameData;
+    assert(gameData.load(ViceroyTest::getAssetsDirString()));
+
+    // 1. Check AMER2.MP after toSaveGameMapData() normalization
+    Colonize::Map americaMap;
+    assert(americaMap.load(ViceroyTest::getAssetPath("AMER2.MP")));
+    auto amerState = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::Spanish, "Columbus",
+        americaMap.getWidth(), americaMap.getHeight(), false);
+    amerState->setGameData(&gameData);
+    amerState->getHeader().isRandomMap = 0;
+    amerState->setMapData(americaMap.toSaveGameMapData());
+    amerState->recomputeTailConnectivity();
+
+    for (int y = 0; y < amerState->getMapHeight(); ++y) {
+        for (int x = 0; x < amerState->getMapWidth(); ++x) {
+            const uint8_t l0 = amerState->getTile(0, x, y).full;
+            if ((l0 & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea &&
+                (l0 & Colonize::TerrainFeature::Hills) != 0) {
+                assert((l0 & Colonize::TerrainFeature::ForestMask) == 0);
+            }
+        }
+    }
+    verifyPrimeResourcesMatchTerrain(*amerState, &gameData);
+
+    // 2. Check generated worlds across several seeds
+    Viceroy::ClassicDosMapGenerator generator;
+    for (uint32_t seed : {101u, 777u, 2025u}) {
+        Viceroy::MapGenParams params;
+        auto state = Viceroy::GameState::createNewGame(
+            Colonize::Difficulty::Explorer, Colonize::Nation::English, "Tester",
+            Colonize::MAP_WIDTH, Colonize::MAP_HEIGHT, false);
+        state->setGameData(&gameData);
+        generator.generate(*state, params, seed);
+        verifyPrimeResourcesMatchTerrain(*state, &gameData);
+    }
+
+    // 3. Defensive precedence test on raw synthetic tiles (Hills+Forest, Mountain+Forest, Arctic, SeaLane, Depleted Hills)
+    auto syn = Viceroy::GameState::createNewGame(
+        Colonize::Difficulty::Discoverer, Colonize::Nation::English, "Synthetic", 20, 20, true);
+    syn->setGameData(&gameData);
+    syn->getTail().mapFeatureSeed = 0x0078; // prime=8, lcr=7
+
+    // Find a coordinate matching the FOREST prime pattern (fVal in primePatterns) and one matching UNFORESTED (uVal)
+    // With prime=8: (x + 32 + (y/4)*12) % 64. For y=4: (x + 44) % 64.
+    // rowMod=0 -> {0,10,17,27,34,40,51,57}. uVal=51 at x=7, y=4; fVal=(x+44+60)%64=(x+40)%64=51 at x=11, y=4.
+    const int fx = 11, fy = 4; // forest prime tile
+    const int ux = 7, uy = 4;  // unforested prime tile
+    // Ensure layer2 explorer != 0x0F so Lost City Rumors do not shadow prime resources
+    auto setRaw = [&](int layer, int x, int y, uint8_t val) {
+        syn->getMapData().layer[layer][static_cast<size_t>(y) * static_cast<size_t>(syn->getMapWidth()) + static_cast<size_t>(x)].full = val;
+    };
+    setRaw(2, fx, fy, 0x01);
+    setRaw(2, ux, uy, 0x01);
+
+    // Raw Hills + HeavyForest + Savannah (0x35) at forest-prime tile must NOT produce Prime Timber
+    setRaw(0, fx, fy, 0x35);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, fx, fy) == -1);
+    assert(Viceroy::Colony::getPrimeResourceAtTile(fx, fy, *syn, &gameData) == -1);
+    assert(Viceroy::SidePanelWidget::getTerrainResourceStrings(fx, fy, *syn, &gameData, nullptr).empty());
+
+    // Raw Hills + HeavyForest + Savannah (0x35) at unforested-prime tile produces Ore Deposit (sprite 102, NOT Prime Timber)
+    setRaw(0, ux, uy, 0x35);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == Colonize::PhysResource::OreDeposit);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == 102);
+    assert(Viceroy::Colony::getPrimeResourceAtTile(ux, uy, *syn, &gameData) == 13);
+
+    // Plains (0x02) at unforested-prime tile produces Wheat (sprite 91, NOT Ore Deposit 102)
+    setRaw(0, ux, uy, 0x02);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == Colonize::PhysResource::Wheat);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == 91);
+    assert(Viceroy::Colony::getPrimeResourceAtTile(ux, uy, *syn, &gameData) == 2);
+
+    // Tundra (0x00) at unforested-prime tile produces Minerals (sprite 95)
+    setRaw(0, ux, uy, 0x00);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == Colonize::PhysResource::Minerals);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == 95);
+    assert(Viceroy::Colony::getPrimeResourceAtTile(ux, uy, *syn, &gameData) == 6);
+
+    // Restore Hills (0x35) to verify depleted Hills (l1 & 0x04) produces no resource
+    setRaw(0, ux, uy, 0x35);
+    setRaw(1, ux, uy, 0x04);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == -1);
+    assert(Viceroy::Colony::getPrimeResourceAtTile(ux, uy, *syn, &gameData) == -1);
+    assert(Viceroy::SidePanelWidget::getTerrainResourceStrings(ux, uy, *syn, &gameData, nullptr).empty());
+    setRaw(1, ux, uy, 0x00);
+
+    // Raw Mountain + HeavyForest + Grassland (0xB4) at unforested-prime tile produces Silver Deposit
+    setRaw(0, ux, uy, 0xB4);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == Colonize::PhysResource::BigSilver);
+    assert(Viceroy::Colony::getPrimeResourceAtTile(ux, uy, *syn, &gameData) == 12);
+
+    // Arctic (0x18) next to land at unforested-prime tile produces NO resource
+    setRaw(0, ux + 1, uy, 0x02); // Plains neighbor
+    setRaw(0, ux, uy, kArctic);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == -1);
+    assert(Viceroy::Colony::getPrimeResourceAtTile(ux, uy, *syn, &gameData) == -1);
+    assert(Viceroy::SidePanelWidget::getTerrainResourceStrings(ux, uy, *syn, &gameData, nullptr).empty());
+
+    // Sea Lane (0x1A) next to land at unforested-prime tile produces NO Fishery
+    setRaw(0, ux, uy, kSeaLane);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == -1);
+    assert(Viceroy::Colony::getPrimeResourceAtTile(ux, uy, *syn, &gameData) == -1);
+    assert(Viceroy::SidePanelWidget::getTerrainResourceStrings(ux, uy, *syn, &gameData, nullptr).empty());
+
+    // Coastal Ocean (0x19) next to land at unforested-prime tile produces Fishery
+    setRaw(0, ux, uy, 0x19);
+    assert(Viceroy::TileRenderer::getResourceSpriteIndex(*syn, ux, uy) == Colonize::PhysResource::Fishery);
+    assert(Viceroy::Colony::getPrimeResourceAtTile(ux, uy, *syn, &gameData) == 7);
+
+    std::cout << "[PASS] testPrimeResourcePlacementInvariants" << std::endl;
+}
+
 } // namespace
 
 int main() {
@@ -1146,6 +1338,7 @@ int main() {
     testBraveMovementLandClaimingAndLayer1Sync();
     testNonBorderArcticInColonyAndCombat();
     testTribePlacementIdempotency();
+    testPrimeResourcePlacementInvariants();
     std::cout << "All map generator tests passed!" << std::endl;
     return 0;
 }

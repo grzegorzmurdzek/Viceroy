@@ -871,50 +871,70 @@ void ClassicDiplomacyStrategy::evaluateKingsForeignWars(AIContext& ctx) const {
     }
 }
 
-void ClassicDiplomacyStrategy::evaluateSpanishSuccession(AIContext& ctx) const {
-    const int human = ctx.state.getHumanPlayerIndex();
-    if (human < 0 || human >= 4) return;
-    if (ctx.state.getHeader().kingRefNation >= 0 ||
-        ctx.blackboard.nations[human].spanishSuccessionHandled) return;
+bool ClassicDiplomacyStrategy::ensureKingRefNationSlot(
+    GameState& state,
+    const Colonize::GameData& gameData,
+    AIDiplomacyPrompt* outPrompt,
+    bool requireThresholds
+) {
+    const int human = state.getHumanPlayerIndex();
+    if (human < 0 || human >= 4) return false;
 
-    const int humanSol = ctx.state.calculateRebelSentiment(static_cast<Colonize::Nation>(human));
-    const int humanColonies = countNationColonies(ctx.state, human);
-    if (humanSol < 50 || humanColonies < 3) return;
+    const int16_t curRef = state.getHeader().kingRefNation;
+    if (curRef >= 0 && curRef < 4 && curRef != human &&
+        state.getPlayerControl(curRef) == Colonize::PlayerControl::Withdrawn) {
+        return false;
+    }
+
+    if (!requireThresholds) {
+        // Reuse an already-withdrawn non-human nation slot if one exists
+        for (int n = 0; n < 4; ++n) {
+            if (n != human && state.getPlayerControl(n) == Colonize::PlayerControl::Withdrawn) {
+                state.getHeader().kingRefNation = static_cast<int16_t>(n);
+                return false;
+            }
+        }
+    } else {
+        if (curRef >= 0) return false;
+        const int humanSol = state.calculateRebelSentiment(static_cast<Colonize::Nation>(human));
+        const int humanColonies = countNationColonies(state, human);
+        if (humanSol < 50 || humanColonies < 3) return false;
+    }
 
     int weakestAI = -1, weakestScore = std::numeric_limits<int>::max();
     int strongestAI = -1, strongestScore = -1;
     int activeAICount = 0;
 
     for (int n = 0; n < 4; ++n) {
-        if (n == human || ctx.state.getPlayerControl(n) != Colonize::PlayerControl::AI) continue;
+        if (n == human || state.getPlayerControl(n) != Colonize::PlayerControl::AI) continue;
         ++activeAICount;
         // OVL06:0d3c weighted score: 3 * militaryStrength + 2 * colonies + totalPopulation
-        int score = 3 * sumNationStrength(ctx.state, ctx.gameData, n) +
-                    2 * countNationColonies(ctx.state, n) +
-                    sumNationPopulation(ctx.state, n);
+        int score = 3 * sumNationStrength(state, gameData, n) +
+                    2 * countNationColonies(state, n) +
+                    sumNationPopulation(state, n);
         if (score < weakestScore) {
             weakestScore = score;
             weakestAI = n;
         }
-        if (score > strongestScore) {
+        if (score >= strongestScore) {
             strongestScore = score;
             strongestAI = n;
         }
     }
 
     if (activeAICount < 2 || weakestAI < 0 || strongestAI < 0 || weakestAI == strongestAI) {
-        return;
+        return false;
     }
 
     // Transfer all colonies (resetting rebel dividend/divisor), units, and Native missions (OVL06:0d3c)
-    for (auto& col : ctx.state.getColonies()) {
+    for (auto& col : state.getColonies()) {
         if (static_cast<int>(col.nation) == weakestAI) {
             col.nation = static_cast<uint8_t>(strongestAI);
             col.rebelDividend = 0;
             col.rebelDivisor = static_cast<uint32_t>(std::max<int>(1, col.population) * 100);
         }
     }
-    for (auto& u : ctx.state.getUnits()) {
+    for (auto& u : state.getUnits()) {
         if (u.type != 0xFF && static_cast<int>(u.owner) == weakestAI) {
             u.owner = static_cast<uint8_t>(strongestAI);
             if (u.isInEuropeOrTransit()) {
@@ -924,46 +944,61 @@ void ClassicDiplomacyStrategy::evaluateSpanishSuccession(AIContext& ctx) const {
     }
     const uint8_t weakMask = static_cast<uint8_t>(0x10u << weakestAI);
     const uint8_t strongMask = static_cast<uint8_t>(0x10u << strongestAI);
-    const int mapW = ctx.state.getMapWidth();
-    const int mapH = ctx.state.getMapHeight();
+    const int mapW = state.getMapWidth();
+    const int mapH = state.getMapHeight();
     for (int ty = 0; ty < mapH; ++ty) {
         for (int tx = 0; tx < mapW; ++tx) {
-            auto t2 = ctx.state.getTile(2, tx, ty);
+            auto t2 = state.getTile(2, tx, ty);
             if (((t2.full >> 4) & 0x0F) == static_cast<uint8_t>(weakestAI)) {
                 t2.full = static_cast<uint8_t>((t2.full & 0x0Fu) | (static_cast<uint8_t>(strongestAI) << 4));
-                ctx.state.setTile(2, tx, ty, t2);
+                state.setTile(2, tx, ty, t2);
             }
-            auto t3 = ctx.state.getTile(3, tx, ty);
+            auto t3 = state.getTile(3, tx, ty);
             if ((t3.full & weakMask) != 0) {
                 t3.full = static_cast<uint8_t>((t3.full & ~weakMask) | strongMask);
-                ctx.state.setTile(3, tx, ty, t3);
+                state.setTile(3, tx, ty, t3);
             }
         }
     }
-    for (auto& v : ctx.state.getTribes()) {
+    for (auto& v : state.getTribes()) {
         if (v.mission >= 0 && (v.mission & 0x0F) == weakestAI) {
             const uint8_t jesuitBit = static_cast<uint8_t>(v.mission) & 0x10;
             v.mission = static_cast<int8_t>(static_cast<uint8_t>(strongestAI) | jesuitBit);
         }
     }
-    ctx.state.setPlayerControl(weakestAI, Colonize::PlayerControl::Withdrawn);
-    ctx.state.getHeader().kingRefNation = static_cast<int16_t>(weakestAI);
-    ctx.blackboard.nations[human].spanishSuccessionHandled = true;
+    state.setPlayerControl(weakestAI, Colonize::PlayerControl::Withdrawn);
+    state.getHeader().kingRefNation = static_cast<int16_t>(weakestAI);
+
+    if (outPrompt) {
+        AIDiplomacyPrompt p;
+        p.kind = AIDiplomacyPromptKind::SpanishSuccession;
+        p.dialogName = "SUCCESSION";
+        p.actorNation = weakestAI;
+        p.targetNation = strongestAI;
+        p.advisorAsset = "MSS2.SS";
+        p.stringTokens = {
+            getCountryName(gameData, weakestAI),
+            getRegionName(gameData, weakestAI),
+            getNationalityName(gameData, strongestAI),
+            getNationalityName(gameData, weakestAI)
+        };
+        *outPrompt = std::move(p);
+    }
+    return true;
+}
+
+void ClassicDiplomacyStrategy::evaluateSpanishSuccession(AIContext& ctx) const {
+    const int human = ctx.state.getHumanPlayerIndex();
+    if (human < 0 || human >= 4) return;
+    if (ctx.state.getHeader().kingRefNation >= 0 ||
+        ctx.blackboard.nations[human].spanishSuccessionHandled) return;
 
     AIDiplomacyPrompt p;
-    p.kind = AIDiplomacyPromptKind::SpanishSuccession;
-    p.dialogName = "SUCCESSION";
-    p.actorNation = weakestAI;
-    p.targetNation = strongestAI;
-    p.advisorAsset = "MSS2.SS";
-    p.stringTokens = {
-        getCountryName(ctx.gameData, weakestAI),
-        getRegionName(ctx.gameData, weakestAI),
-        getNationalityName(ctx.gameData, strongestAI),
-        getNationalityName(ctx.gameData, weakestAI)
-    };
-    ctx.report.prompts.push_back(p);
-    ctx.eventSink.onDiplomacyPrompt(p);
+    if (ensureKingRefNationSlot(ctx.state, ctx.gameData, &p, /*requireThresholds=*/true)) {
+        ctx.blackboard.nations[human].spanishSuccessionHandled = true;
+        ctx.report.prompts.push_back(p);
+        ctx.eventSink.onDiplomacyPrompt(p);
+    }
 }
 
 void ClassicDiplomacyStrategy::evaluateAIDeclarationOfIndependence(AIContext& ctx, int aiNation) const {

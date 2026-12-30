@@ -234,6 +234,13 @@ When dragging an internal colonist from the settlement workforce to the barrier/
   - If a stockade exists and colony population $\le 3$, `promptKeepStockadeDialog` is shown, preventing removal.
   - If colony population is $1$, selecting an outside option prompts `promptAbandonColonyDialog`.
 
+### Citizen Auto-Assignment on Colony Founding & Joining (`VICEROY.EXE:0x2EC12..0x2EC59`, `05d9:2e74`, `05d9:289a`)
+When a colonist founds a colony (`UnitActionSystem::executeFoundColony`) or joins an existing friendly colony (`B` / `ActionId::JoinColony` via `Colony::addUnitToColony`), `Colony::autoAssignCitizen` assigns them without leaving any citizen unassigned on grass (`occupation = 19`):
+1. **Food Balance Check:** Computes gross colony food production (excluding the citizen being assigned) against `2 * colony.population`.
+2. **Human Carpenter Shortcut (`05d9:29b9..29fa`):** If the colony is human-owned, has no food deficit, `population >= 3`, an active construction project (`buildingInProduction != 255`), and no Carpenter yet, assigns the citizen directly to the Carpenter's Shop (`occupation = 13`).
+3. **Outdoor Tile & Job Scoring (`05d9:2a03..2e0e`):** Evaluates all 8 surrounding tiles × 9 outdoor jobs (`0..8`), skipping already-worked tiles, tiles blocked by another colony, Indian village, or foreign land unit, water tiles without Docks (unless Expert Fisherman), and Indian-claimed tiles for human players. Scores each positive-yield `(tile, job)` with a $2\times$ bonus for matching human specialists (`job == profession`), strongly prioritizing Food (`0`/`8`) during a food deficit or weighting by European market price (`getEuroPrice`) and active indoor workshop raw-material demand when food is sufficient.
+4. **Indoor Fallback (`05d9:2e74` → `05d9:2ec6`):** If no outdoor tile can be worked (e.g., 1-tile island without Docks, or all surrounding tiles blocked/Indian-claimed), assigns the citizen to the Carpenter's Shop (`13`), then Town Hall (`17`), then any open workshop.
+
 ---
 
 ## 4. Manufacturing & Production Efficiency
@@ -412,6 +419,7 @@ Liberty Bells generate revolutionary sentiment across the colony.
 - **Rebel Majority / Unanimous Flag Bits & Hysteresis (`VICEROY.EXE 0x2DA80..0x2DC55`):**
   - **Rebel Majority (`statusFlags & 0x04`):** Set when $\text{SoL} \ge 50\%$ (`REBELMAJORITY`, $+1$ production); cleared when $\text{SoL} < 50\%$ (`TORYMAJORITY`).
   - **Rebel Unanimous (`statusFlags & 0x02`):** Set when $\text{SoL} \ge 100\%$ (`REBELUNANIMOUS`, additional $+1$ production for $+2$ total); cleared with hysteresis only once $\text{SoL} < 95\%$ (`TORYMINORITY`).
+  - **Colony Population Number Color (`VICEROY.EXE:0x448B..0x44A8`, `EntityRenderer::getColonyPopulationColorIndex`):** Default ($< 50\%$) renders in `PaletteIndex::White` (`0x0F`), Rebel Majority ($\ge 50\%$ / `statusFlags & 0x04`) renders in `PaletteIndex::SelectionGreen` (`0x0A`, bright green), and Rebel Unanimous ($100\%$ / `statusFlags & 0x02`) renders in `PaletteIndex::ExclamCyanBright` (`0x0B`, bright cyan) across the world map and `F6` Colony Adviser Report.
   - **10% Milestone Alerts (`@SONSUP` / `@SONSDOWN`):** When no majority bit changed, emits `@SONSUP` when $\lfloor \text{SoL}_{\text{post}} / 10 \rfloor > \lfloor \text{SoL}_{\text{pre}} / 10 \rfloor$, and emits `@SONSDOWN` with a 4% downward hysteresis when $\lfloor (\text{SoL}_{\text{post}} + 4) / 10 \rfloor < \lfloor \text{SoL}_{\text{pre}} / 10 \rfloor$.
 - **Tory Inefficiency Penalty (`statusFlags & 0x08`):**
   Per `GAME.TXT @INEFFICIENT` (`VICEROY.EXE 0x2DBAC`), when rebel sentiment is low in larger colonies, Tory colonists produce a production penalty:
@@ -459,22 +467,30 @@ In the Colonization binary save layout, educational pairings are stored in `Colo
 - `Byte 2`: `turnsWorked` (Accumulated turns of training)
 - `Byte 3`: `turnsRequired` (Total turns needed for completion)
 
-### Institutional Capacity
-- **Schoolhouse (`buildings.schoolhouse == 1`):** 1 training slot. Teaches Basic skills.
-- **College (`buildings.schoolhouse == 3`):** 2 training slots. Teaches Basic and Intermediate skills.
-- **University (`buildings.schoolhouse == 7`):** 3 training slots. Teaches Basic, Intermediate, and Advanced skills.
+### Institutional Capacity & Teacher Eligibility (`NAMES.TXT @JOB` `studentLevel`)
+- **Schoolhouse (`buildings.schoolhouse == 1`):** 1 training slot. Teaches Basic skills (`studentLevel == 1`).
+- **College (`buildings.schoolhouse == 3`):** 2 training slots. Teaches Basic and Intermediate skills (`studentLevel <= 2`).
+- **University (`buildings.schoolhouse == 7`):** 3 training slots. Teaches Basic, Intermediate, and Advanced skills (`studentLevel <= 3`).
+- **Teacher Validation (`Colony::checkTeacherEligibility`):**
+  - Only specialists with `studentLevel` in `1..3` from `NAMES.TXT @JOB` may teach. Unspecialized colonists (`Free Colonist` `19`/`28`, `Indentured Servant` `25`, `Petty Criminal` `26`, `Indian Convert` `27`, and `Teacher` `18`) have `studentLevel == 4` and are rejected with `@NOTEACHER`.
+  - Assigning a `studentLevel == 2` specialist to a Schoolhouse is rejected with `@NEEDCOLLEGE` (`%STRING0` = profession name); assigning a `studentLevel == 3` specialist to a Schoolhouse or College is rejected with `@NEEDUNIVERSITY`.
+  - Exceeding institutional capacity is rejected with `@SCHOOL1` (Schoolhouse) or `@COLLEGE2` (College).
+  - Clearing a teacher's specialty (`Colony::clearSpecialty`) or moving them off the school clears their `schoolSlots` pairing and progress so progress never leaks to another teacher.
 
-### Graduation Turn Requirements
+### Eligible Students & Graduation Turn Requirements
+- **Eligible Students (`Colony::isEligibleStudent`):** Strictly `Petty Criminal` (`26`), `Indentured Servant` (`25`), and `Free Colonist` (`19` / DOS `28`), selected in priority order `26 -> 25 -> 19/28`. `Indian Converts` (`27`) and existing specialists are never eligible students.
+- **No Eligible Students (`@TRAINFAIL`):** If a colony has a valid teacher but zero eligible students remain in the colony, `TurnSystem` emits `@TRAINFAIL` (`AdvisorType::Colony`) when `reportWhenColonistsTrained` is enabled.
 
 | Institution Tier | Building Name | Professions Trainable | Turns to Graduate |
 | :--- | :--- | :--- | :--- |
-| **Tier 1** | Schoolhouse | Basic (Farmer, Lumberjack, Miner, Fisherman) | **4 Turns** |
-| **Tier 2** | College | Intermediate (Blacksmith, Carpenter, Gunsmith, Weaver, Distiller, Tobacconist, Soldier) | **6 Turns** |
-| **Tier 3** | University | Advanced (Elder Statesman, Jesuit Missionary, Firebrand Preacher, Veteran Soldier) | **8 Turns** |
+| **Tier 1** | Schoolhouse | Basic (`studentLevel == 1`: Farmer, Fur Trapper, Lumberjack, Ore Miner, Silver Miner, Fisherman, Carpenter, Pioneer, Scout) | **4 Turns** |
+| **Tier 2** | College | Intermediate (`studentLevel == 2`: Sugar/Tobacco/Cotton Planter, Distiller, Tobacconist, Weaver, Fur Trader, Blacksmith, Gunsmith, Soldier, Dragoon) | **6 Turns** |
+| **Tier 3** | University | Advanced (`studentLevel == 3`: Firebrand Preacher, Elder Statesman, Jesuit Missionary) | **8 Turns** |
 
 ### Student Type Discounts
-- **Indentured Servant:** Graduating trains them to **Free Colonist** in $\frac{1}{2}$ standard time (2 turns in Schoolhouse), or directly to the target profession in standard turns.
-- **Petty Criminal:** First trains into **Indentured Servant** (2 turns), then into target profession.
+- **Petty Criminal (`26`):** First trains into **Indentured Servant** (`25`) in **2 turns** (`@TRAINCRIMINAL`).
+- **Indentured Servant (`25`):** Next trains into **Free Colonist** (`19`) in **2 turns** (`@TRAININDENTURED`).
+- **Free Colonist (`19` / `28`):** Trains into the teacher's specialty profession in **4 / 6 / 8 turns** (`@TRAINPROFESSION`).
 
 ### Citizen Innate Profession to Sprite Mapping Specification
 In MS-DOS Colonization, colonist innate profession bytes stored in `ColonyData.profession[32]` and `UnitData.profession` map to `ICONS.SS` sprites as follows:
@@ -482,7 +498,7 @@ In MS-DOS Colonization, colonist innate profession bytes stored in `ColonyData.p
 - **Petty Criminal (`profession == 26`):** Sprite `107` (Convict in wooden pillory/stock).
 - **Indentured Servant (`profession == 25`):** Sprite `106` (Servant in coarse clothes).
 - **Seasoned Scout on foot (`EntityRenderer::getCitizenSpriteIndex` `profession == 22`):** Sprite `60` (Scout without horses; mounted `UnitType::Scout` checks `Profession::SeasonedScout` `profession == 22` -> Sprite `103` vs regular colonist Scout `profession == 19` -> Sprite `75`).
-- **Veteran Dragoon on foot (`EntityRenderer::getCitizenSpriteIndex` `profession == 23`):** Sprite `102` (Veteran Soldier).
+- **Unarmed Veteran Soldier / Veteran Dragoon on foot (`EntityRenderer::getCitizenSpriteIndex` `profession == 21` or `23`):** Sprite `59` (`SoldierWithoutMuskets`; armed `UnitType::Soldier` with `profession == 21` or `23` renders Sprite `102`).
 - **Specialists (`profession <= 24`):** Sprite `81 + profession` (Farmer=81 .. Teacher=99, matching `NAMES.TXT @JOB`).
 - **Free Colonist (`profession == 19` or `profession == 28`):** Sprite `100` (Free Colonist in blue shirt, brown hat). In original save games (such as `COLONY04.SAV` Recife), standard unspecialized Free Colonists frequently carry innate profession ID `28`.
 
@@ -537,6 +553,12 @@ In MS-DOS Colonization, colonist innate profession bytes stored in `ColonyData.p
 ## 8. Continental Congress & Founding Fathers
 
 There are 25 Founding Fathers across 5 categories (Exploration, Trade, Military, Political, Religious).
+
+### Per-Nation Independence (Reverse-Engineered `VICEROY.EXE:0x0bac4`, `0x3b730`, `0x3b7b0`, `0x3ba72`, `0x3be08`)
+Founding Fathers are tracked **independently per nation** at all difficulty levels (Discoverer through Viceroy):
+- Authoritative ownership lives in each nation's 40-bit `NationData::foundingFatherBitmap[5]` (`DS:0x87b5 + nation * 0x13c`).
+- Candidate eligibility (`CongressSystem::getEligibleCandidates`) and effect checks (`GameState::hasFoundingFather`) inspect only that nation's own bitmask—one nation electing a father never blocks another nation from nominating or electing the same father, nor cancels another nation's active nomination.
+- `SaveGameHeader::foundingFather[25]` (`DS:0x5361`) records only the *first* nation to elect each father (`-1` if unclaimed) and is never overwritten once set.
 
 ### Founding Father Bell Requirement Curve (Reverse-Engineered `VICEROY.EXE:0x3c0b6`)
 The total national Liberty Bells required to elect the next Founding Father is determined by difficulty $D \in [0, 4]$, current count of elected fathers $C$, and century era milestones:
@@ -1008,16 +1030,20 @@ $$\text{Effective Defense} = \text{Base Defense} \times \prod (1 + \text{Bonus}_
 | **Attack Bonus** | Land unit attacking in wilderness (surprise attack advantage, manual p. 37) | $+50\%$ |
 | **Mounted Charge** | Mounted cavalry (Dragoon, Continental/Tory Cavalry, Mounted Brave/Warrior) attacking in open terrain | $+50\%$ |
 | **Veteran Status** | Veteran Soldier / Veteran Dragoon (`profession == 21` or `23`) | $+50\%$ ($1.5\times$) |
-| **Artillery vs Colony / Open** | Artillery attacking settlement or open ground | $+100\%$ |
+| **Artillery In Open (Attack)** | Artillery attacking in unprotected wilderness (not a Colony, Native Village, or fortified European unit; `VICEROY.EXE:0x5cb83..0x5cbb3`) | $-75\%$ (exempt when attacking Colonies, Native Villages, or fortified European units, keeping full $+50\%$ Attack Bonus) |
 | **Spain Bonus** | Spanish units attacking Indian settlement or units | $+50\%$ |
-| **Terrain Defense** | Forest / Hills / Mountains / Swamp | $+50\% / +100\% / +150\% / +50\%$ |
-| **Fortified Unit** | Order 6 (`kOrderFortified`, after 1 turn of preparation) | $+50\%$ (Order 5 gives $+0\%$, Order 6 gives $+50\%$ and dark tone nation 'F' badge) |
-| **Fortifications** | Stockade / Fort / Fortress | $+100\% / +150\% / +200\%$ |
-| **Artillery in Defense** | Artillery defending inside settlement/fort | $+100\%$ (negated if fortress breached) |
+| **Damaged Artillery** | `Artillery` with `isDamaged()` (`VICEROY.EXE:0x7b73..0x7b81`) | Base strength $-2$ (`5` attack / `3` defense instead of `7/5`) |
+| **Naval Cargo Overload** | Ship carrying cargo (`VICEROY.EXE:0x7bf6..0x7c21`) | $-12.5\%$ per occupied cargo hold (`holdsOccupied`) |
+| **Native Settlement** | Defending inside Indian settlement (replaces terrain defense; `VICEROY.EXE:0x7c75..0x7cc6`) | Camp/Village $+50\%$ (Capital $+100\%$); Aztec/Inca City $+100\%$ (Capital $+200\%$) |
+| **Unarmed Defender** | Land attacker (`attack > 1`) vs weak/unarmed land defender (`defense < 2`; `VICEROY.EXE:0x5cb51..0x5cb82`) | $-50\%$ defender strength |
+| **Terrain Defense** | Forest / Hills / Mountains / Swamp (outside settlements, when not ambushed) | $+50\% / +100\% / +150\% / +50\%$ |
+| **Fortified Unit** | Non-naval unit with Order 6 (`kOrderFortified`, after 1 turn of preparation) when settlement/terrain defense $< 125\%$ (`VICEROY.EXE:0x7dea..0x7e0e`) | $+50\%$ (also negates Ambush and avoids Artillery In Open penalty) |
+| **Fortifications** | Unfortified Colony / Stockade / Fort / Fortress (`VICEROY.EXE:0x7cf6..0x7d05`) | $+50\% / +100\% / +150\% / +200\%$ |
+| **Artillery in Defense** | Artillery defending inside settlement/fort (outside colony: $-75\%$ unless fortified) | $+100\%$ in colony (`-75%` in open if unfortified) |
 | **Artillery vs Indian Raids** | Artillery defending inside fortified colony against native raid | $+75\%$ (manual p. 132) |
-| **Ambush Bonus** | Indian brave attacking in rough terrain (forest/hills/mountains) against European non-scout | $+$Terrain Defense Bonus (Scouts are immune, manual pp. 37, 126) |
+| **Ambush Bonus** | Indian brave attacking unfortified European non-scout, or Colonial attacking unfortified Tory in rough terrain outside settlements (`VICEROY.EXE:0x7d45..0x7de5`) | Transfers Terrain Defense Bonus from defender to attacker |
 | **Francis Drake Trait** | Francis Drake in Congress: Privateer combat bonus | $+50\%$ on attack and defense |
-| **Fatigue Penalty** | Attacking unit with $< 1$ full MP remaining | Proportional penalty up to $-100\%$ on attack strength (triggers `@HALF` confirmation when Combat Analysis is disabled) |
+| **Fatigue Penalty** | Attacking unit with $< 1$ full MP remaining | Proportional penalty up to $-100\%$ on attack strength (prompts `@HALF` confirmation before combat / Combat Analysis) |
 
 ### Outcome Probability
 The probability that the Attacker defeats the Defender:
@@ -1027,9 +1053,9 @@ $$P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attac
 ### Unit Loss & Demotion Cascade
 
 ```
-[Veteran Dragoon] -> (Loss) -> [Veteran Soldier] (Horses lost)
-[Veteran Soldier] -> (Loss) -> [Free Colonist / Specialist] (Muskets lost)
-[Armed Colonist]  -> (Loss) -> [Unarmed Colonist]
+[Veteran Dragoon] -> (Loss) -> [Veteran Soldier] (Horses lost; profession normalized to VeteranSoldier)
+[Veteran Soldier] -> (Loss) -> [Unarmed Veteran Soldier] (Muskets lost; becomes UnitType::Colonist retaining VeteranSoldier specialty, sprite 59, no +50% veteran combat bonus until re-armed)
+[Armed Colonist]  -> (Loss) -> [Unarmed Colonist] (Muskets lost; retains innate profession)
 [Unarmed Colonist]-> (Loss) -> [Captured as Prisoner / Slain]
 [Wagon Train]     -> (Loss) -> [Captured by European victor (@WAGONCAPTURE) or looted/destroyed by Indians (@LOOTWAGONS)]
 [Treasure Train]  -> (Loss) -> [Captured / Plundered by victor (@LOOTCAPTURE)]
@@ -1135,15 +1161,16 @@ $$P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attac
       - Settlement population is reduced by 1 colonist (`col.population--`, clearing worker slot).
       - Settlement remains under European ownership.
 
-### Mercenary Combined Arms Packages
-- When a player's treasury reaches $\ge 5000$ gold, foreign powers offer combined-arms mercenary forces (`CombatSystem::isEligibleForMercenaries`):
-  - Package consists of veteran soldiers, veteran dragoons, and artillery batteries for a lump sum (e.g. 2,500–4,000 gold).
-  - Delivered directly to the European docks ready for deployment.
-  - **In-Game Turn Alert Lifecycle (`TurnAlertKind::MercenaryOffer`):**
-    - Periodically evaluated during turn advance (`TurnSystem::advanceTurn`) when human treasury $\ge 5,000$ gold.
-    - Triggers interactive `@MERCENARIES` dialog (`"The King of %STRING0 has offered to send us a force of trained {mercenaries} (%STRING1) in exchange for {%NUMBER0$}."`).
-    - Player options: `"No thank you."` (declines offer) or `"Pay {%NUMBER0$}."` (purchases entire package).
-    - Upon purchase, troops appear in the home port basin / docks and `@MERCS` confirms arrival (`"%STRING1 mercenaries arrive in %STRING0."`).
+### Mercenary Combined Arms Packages (`VICEROY.EXE:0x3D30E..0x3E611`)
+- When a player's treasury reaches $\ge 5000$ gold and the player controls at least one eligible coastal colony with an open adjacent water tile (`CombatSystem::isEligibleForMercenaries` / `CombatSystem::findMercenaryDeliveryTarget`), a European monarch (either an allied European nation with a peace treaty pre-revolution, or a foreign power during the War of Independence) offers combined-arms mercenary forces:
+  - Package consists of veteran soldiers (`Soldier` / `ContinentalArmy`), veteran dragoons (`Dragoon` / `ContinentalCavalry`), and artillery batteries (`Profession::VeteranSoldier`, `owner == playerNation`) for a lump sum.
+  - **Coastal Colony Delivery & Temporary Transport Ship (`VICEROY.EXE:0x3D30E..0x3D747`):**
+    - Candidate coastal colonies are strictly filtered to `colony.nation == playerNation` (non-REF-occupied) with an adjacent water tile free of foreign units and REF Men-O'-War, weighted by colony population (up to 10 candidates).
+    - **In-Game Turn Alert Lifecycle (`TurnAlertKind::MercenaryOffer`):**
+      - Periodically evaluated during turn advance (`TurnSystem::advanceTurn`) when human treasury $\ge 5,000$ gold and an eligible coastal colony exists.
+      - Triggers interactive `@MERCENARIES` dialog (`"The King of %STRING0 has offered to send us a force of trained {mercenaries} (%STRING1) in exchange for {%NUMBER0$}."`).
+      - Player options: `"No thank you."` (declines offer) or `"Pay {%NUMBER0$}."` (purchases entire package).
+      - Upon purchase, the map centers on the chosen player coastal colony, a temporary `ManOWar` transport spawns on the adjacent sea tile, `@MERCS` confirms arrival (`"%STRING1 mercenaries arrive in %STRING0."` with `%STRING0 = colonyName`, `%STRING1 = offeringNationality`), each mercenary unit animates disembarking (landfall) onto the colony tile with `owner = playerNation`, and the temporary transport sails away and disappears.
 
 ---
 
@@ -1152,7 +1179,13 @@ $$P(\text{Attacker Wins}) = \frac{\text{Effective Attack}}{\text{Effective Attac
 ### Tribal Alarm & Tension Formula
 $$\text{Tension} = \text{Base Aggression} + \frac{\text{Colony Population}}{\text{Distance to Village}} + \text{Armed Units Encroaching} - \text{Missionary Bonus}$$
 
-- **Tribal Tension & Aggression Trackers (`IndianRelationsData`, `SaveGame.h`):** Accumulated tribal tension and aggression toward each European power (`0..3`) are stored per native tribe (`Inca [0]`, `Aztec [1]`, `Arawak [2]`, `Iroquois [3]`, `Cherokee [4]`, `Apache [5]`, `Sioux [6]`, `Tupi [7]` from `NAMES.TXT @TRIBES`) in `IndianRelationsData::tensionAccumulator[4]` (offset `54`, signed `int8_t`, where $\pm 8$ steps shift `aggr`), `IndianRelationsData::aggr[4]` (offset `70`, `0..255`), and `IndianRelationsData::landEncroachmentCount`.
+- **Tribal Tension & Aggression Trackers (`IndianRelationsData`, `SaveGame.h`):** Accumulated tribal tension and aggression toward each European power (`0..3`) are stored independently per native tribe (`Inca [0]`, `Aztec [1]`, `Arawak [2]`, `Iroquois [3]`, `Cherokee [4]`, `Apache [5]`, `Sioux [6]`, `Tupi [7]` from `NAMES.TXT @TRIBES`) in `IndianRelationsData::tensionAccumulator[4]` (offset `54`, signed `int8_t`, where $\pm 8$ steps shift `aggr`), `IndianRelationsData::aggr[4]` (offset `70`, `0..255`), and `IndianRelationsData::landEncroachmentCount`.
+- **Single-Tribe Rumor Escalation (`ExplorationSystem::escalateIndianAlarm`, `VICEROY.EXE:0x6132d..0x617dc`):** Lost City Rumor provocations (`@LOSTCITY4` burial mounds, `@LOSTCITY8` holy shrines, `@SCREWED`) escalate `aggr` and nearby village `alarm` strictly for the single nearest native tribe to the rumor tile, never for unrelated tribes.
+- **Multi-Hit Village Siege & Intrinsic Garrison Defense (`CombatSystem`, `VICEROY.EXE:0x5c9d0..0x5c9f1`, `0x5d320..0x5d37e`):**
+  - If a Native unit stands on the settlement tile (`defenderUnitIndex >= 0`), combat resolves against that unit without decrementing village `population`.
+  - When attacking an unoccupied village (`defenderUnitIndex < 0`), its intrinsic defender scales from `Brave` (def `1`) to `ArmedBrave` (def `2`) if `IndianRelationsData::armedBraves > 0`, and upgrades by `+2` (`MountedBrave` def `2` / `MountedWarrior` def `3`) if `horsePool >= 25`.
+  - Each winning attack against an unoccupied village with `population > 1` decrements `population--` (`CombatResult::damagedVillage = true`) rather than burning it down immediately. Only when `population <= 1` is the settlement burned (`destroyedVillage = true`, `villagesBurned++`, `kIndianAiFlagGrudge`, `ColonyBurning` SFX, Treasure Train + `@LOOT`). Thus Semi-Nomadic camps (`3`, capital `4`), Agrarian villages (`5`, capital `7`), Advanced Aztec cities (`7`, capital `10`), and Civilized Inca cities (`9`, capital `13`) require proportionally more attacks to destroy.
+- **Tribal Capital Destruction Reset (`@INDIANBOW`, `VICEROY.EXE:0x5e1f0..0x5e2bc`):** Destroying a native tribe's capital while surviving villages remain lowers that tribe's `aggr[attacker]` to `15` (if `> 15`), clears `alarm[attacker] = 0` on all remaining villages of that tribe, and chains the `@INDIANBOW` dialog after `@LOOT`.
 - **Land Encroachment:** Founding a colony or plowing within 1 tile of an Indian village increases alarm by $+20$/turn.
 - **Pocahontas:** Caps native alarm and reduces tension accumulation rate by $50\%$.
 - **Jesuit Missionary:** Stationing an Expert Jesuit Missionary in a village converts natives into **Native Converts** with rate:

@@ -397,28 +397,29 @@ if (isRiverMouth) {
 ## Resources & Map Entities
 ### Resource Sprite Indices (`PHYS0.SS`)
 
+| Index | Resource |
 |-------|--------------|
-| 89    | Small Silver |
+| 89    | Depleted Mine (Small Silver) |
 | 90    | Oasis        |
-| 91    | Corn         |
+| 91    | Wheat        |
 | 92    | Cotton       |
 | 93    | Tobacco      |
 | 94    | Sugar Cane   |
-| 95    | Iron Ore     |
+| 95    | Minerals     |
 | 96    | Fishery      |
-| 97    | Fur          |
-| 98    | Deer         |
-| 99    | Pine         |
-| 101   | Big Silver   |
-| 102   | Wheat        |
+| 97    | Beaver / Fur |
+| 98    | Game / Deer  |
+| 99    | Prime Timber / Pine |
+| 101   | Silver Deposit (Big Silver) |
+| 102   | Ore Deposit  |
 | 103   | Lost City Rumour |
 
 ### Dynamic Resource Calculation
-Resources and Lost City Rumors are placed dynamically from `TailData::mapFeatureSeed` (`offsetByte`, using `prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8` and `lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7`):
-- **Lost City Rumours (`TileRenderer.cpp`, `ExplorationSystem.cpp`)**: Unforested wilderness land (`(l2 >> 4) == 0x0F`, `l1 & 0x04 == 0`) where `rVal = (x + 64 * lcr + 68 * prime + (y / 4) * 12) % 128` matches `rumorPatterns[y % 4]` (`{2,19,96,113}`, `{36,53,70,87}`, `{10,27,104,121}`, `{44,61,78,95}`) -> Sprite 103 (`LostCityRumour`).
-- **Prime Resources (`TileRenderer.cpp`)**: Uses `primePatterns[y % 4]` (`{0,10,17,27,34,40,51,57}`, `{4,14,21,31,38,44,55,61}`, `{2,8,19,25,32,42,49,59}`, `{6,12,23,29,36,46,53,63}`):
-  - **Forested**: `(x + 4 * prime + (y / 4) * 12 + 60) % 64` (requires `l1 & 0x04 == 0`)
-  - **Unforested**: `(x + 4 * prime + (y / 4) * 12) % 64` (Mountains `0xA0` downgrade from Big Silver to Small Silver when `l1 & 0x04 != 0`; coastal Fisheries require land within Chebyshev radius `2` and `l1 & 0x04 == 0`).
+Resources and Lost City Rumors are placed dynamically from `TailData::mapFeatureSeed` (`offsetByte`, using `prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8` and `lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7`), matching `VICEROY.EXE` (`CODE_15:FUN_1373_0458`, `FUN_1373_0540`, `CODE_16:FUN_13d3_0006`, and `DS:0x0188`):
+- **Lost City Rumours (`TileRenderer.cpp`, `ExplorationSystem.cpp`, `SidePanelWidget.cpp`)**: Non-arctic, non-water wilderness land (`(l2 >> 4) == 0x0F`) where `rVal = (x + 64 * lcr + 68 * prime + (y / 4) * 12) % 128` matches `rumorPatterns[y % 4]` (`{2,19,96,113}`, `{36,53,70,87}`, `{10,27,104,121}`, `{44,61,78,95}`) -> Sprite 103 (`LostCityRumour`).
+- **Prime Resources (`TileRenderer.cpp`, `Colony.cpp`, `SidePanelWidget.cpp`, `TerrainInfoScreen.cpp`)**: Uses `primePatterns[y % 4]` (`{0,10,17,27,34,40,51,57}`, `{4,14,21,31,38,44,55,61}`, `{2,8,19,25,32,42,49,59}`, `{6,12,23,29,36,46,53,63}`). Precedence strictly follows `FUN_13d3_0006` (`Hills`/`Mountain` `0x20` overrides forest bits; `Arctic` `0x18` and `Sea Lane` `0x1A` never host prime resources):
+  - **Forested (non-hill/non-mountain land with `0x08`/`0x10`)**: `(x + 4 * prime + (y / 4) * 12 + 60) % 64` (requires `l1 & 0x04 == 0`; Conifer/Tropical -> Prime Timber, Boreal/Broadleaf -> Game, Mixed -> Beaver, Scrub -> Oasis, Wetland/Rainforest -> Minerals).
+  - **Unforested / Hills / Mountains / Ocean**: `(x + 4 * prime + (y / 4) * 12) % 64` (Mountains `0xA0` -> Big Silver, downgrading to Small Silver when `l1 & 0x04 != 0`; Hills `0x20` -> Ore Deposit when `l1 & 0x04 == 0`; coastal Ocean `0x19` -> Fishery when within 2 tiles of land and `l1 & 0x04 == 0`; Sea Lane `0x1A` and Arctic `0x18` -> none).
 
 ### Native Villages & European Colonies (`ICONS.SS`)
 - **European Colonies**:

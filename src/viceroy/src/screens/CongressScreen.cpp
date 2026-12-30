@@ -299,7 +299,7 @@ void CongressScreen::renderActivitiesReport(SDL_Renderer* renderer) {
 
     std::vector<std::string> fatherNames;
     for (int i = 0; i < Colonize::NUM_FOUNDING_FATHERS; ++i) {
-        if (_gameState.getFoundingFatherOwner(i) == static_cast<int8_t>(humanNation)) {
+        if (_gameState.hasFoundingFather(static_cast<uint8_t>(humanNation), i)) {
             if (gd && i < static_cast<int>(gd->getFoundingFathers().size())) {
                 fatherNames.push_back(gd->getFoundingFathers()[i].name);
             }

@@ -33,28 +33,27 @@ enum class MusicId : uint16_t {
     HoleInTheWall             = 0x3a, // 58
     Nightingale               = 0x3b, // 59
 
-    // Independence Tunes (0x28..0x2c)
-    LoveForever               = 0x28, // 40
-    YorkFusiliers             = 0x29, // 41
-    WashingtonArtilleryMarch  = 0x2a, // 42
-    RoadToBoston              = 0x2b, // 43
-    IndependenceWay           = 0x2c, // 44
+    // Independence Tunes (0x29..0x2d; @PICKINDEPENDENCE options 1..5 + 0x28 in VICEROY.EXE:0x233c0)
+    LoveForever               = 0x29, // 41
+    YorkFusiliers             = 0x2a, // 42
+    WashingtonArtilleryMarch  = 0x2b, // 43
+    RoadToBoston              = 0x2c, // 44
+    IndependenceWay           = 0x2d, // 45
 
-    // Military Tunes (0x2d..0x30)
-    TheReveille               = 0x2d, // 45
-    SuccessfulCampaign        = 0x2e, // 46
-    MorellisLesson            = 0x2f, // 47
-    ToArms                    = 0x30, // 48
+    // Military Tunes (0x2e..0x31; @PICKMILITARY options 1..4 + 0x2d in VICEROY.EXE:0x233d8)
+    TheReveille               = 0x2e, // 46
+    SuccessfulCampaign        = 0x2f, // 47
+    MorellisLesson            = 0x30, // 48
+    ToArms                    = 0x31, // 49
 
-    // Indian Tunes (0x31..0x33, 0x35)
-    IndianVictory             = 0x31, // 49
-    Natives                   = 0x32, // 50
-    Tenochtitlan              = 0x33, // 51
-    PizarroAtCuzco            = 0x35, // 53: Incan panpipes & Andean rhythm (@PICKINDIAN option 3)
+    // Indian Tunes (0x32, 0x33, 0x35, 0x36; @PICKINDIAN options 1..4 in VICEROY.EXE:0x233ee)
+    IndianVictory             = 0x32, // 50: @PICKINDIAN option 1 (1 + 0x31)
+    Natives                   = 0x33, // 51: @PICKINDIAN option 2 (2 + 0x31; Main Menu & woodland tribes)
+    Tenochtitlan              = 0x35, // 53: @PICKINDIAN option 3 (4 + 0x31; Meeting the Aztecs)
+    PizarroAtCuzco            = 0x36, // 54: @PICKINDIAN option 4 (5 + 0x31; Meeting the Incas, pan flutes)
 
-    // Cutscenes, Event Themes & Discoveries (0x34, 0x36, 0x37, 0x3c..0x3f)
+    // Cutscenes, Event Themes & Discoveries (0x34, 0x37, 0x3c..0x3f)
     OpeningVoyage             = 0x34, // 52: Opening transatlantic voyage intro theme (OPENING.EXE)
-    TheFriarAndTheNun         = 0x36, // 54: Traditional 17th-century English country dance
     FountainOfYouth           = 0x37, // 55: Lost City Rumor / Fountain of Youth discovery theme
     HolyCityChime             = 0x3c, // 60: Lost City Holy Shrine / sacred ambient bells
     VictoryCelebration        = 0x3d, // 61: Revolution victory celebration (CLOSING.EXE)
@@ -102,7 +101,6 @@ constexpr std::string_view getMusicName(MusicId id) {
         case MusicId::PizarroAtCuzco: return "Pizarro at Cuzco";
 
         case MusicId::OpeningVoyage: return "Opening Voyage";
-        case MusicId::TheFriarAndTheNun: return "The Friar and the Nun";
         case MusicId::FountainOfYouth: return "The Fountain of Youth";
         case MusicId::HolyCityChime: return "Holy City Chime";
         case MusicId::VictoryCelebration: return "Victory Celebration";
@@ -116,6 +114,19 @@ constexpr std::string_view getMusicName(MusicId id) {
         case MusicId::ChurchHymn: return "Church Hymn";
         case MusicId::DefeatLoss: return "Defeat & Loss";
         default: return "None";
+    }
+}
+
+/**
+ * Returns the full 4-voice National Anthem MusicId for a European nation (0..3).
+ */
+constexpr MusicId getNationalAnthem(uint8_t nation) {
+    switch (nation) {
+        case 0: return MusicId::EnglishNationalAnthem;
+        case 1: return MusicId::FrenchAnthem;
+        case 2: return MusicId::SpanishAnthem;
+        case 3: return MusicId::DutchAnthem;
+        default: return MusicId::None;
     }
 }
 
@@ -133,7 +144,6 @@ constexpr MusicCategory getMusicCategory(MusicId id) {
         case MusicId::Hornpipe:
         case MusicId::HoleInTheWall:
         case MusicId::Nightingale:
-        case MusicId::TheFriarAndTheNun:
             return MusicCategory::General;
 
         case MusicId::LoveForever:
@@ -190,7 +200,6 @@ constexpr std::string_view getMusicDescription(MusicId id) {
         case MusicId::Hornpipe: return "Sailors hornpipe / sea shanty";
         case MusicId::HoleInTheWall: return "Purcell English country dance melody";
         case MusicId::Nightingale: return "Melodic colonial flute and harp tune";
-        case MusicId::TheFriarAndTheNun: return "Traditional 17th-century Playford English country dance";
 
         case MusicId::LoveForever: return "Revolutionary War fife & drum melody";
         case MusicId::YorkFusiliers: return "March of the Royal Welch / York Fusiliers";
@@ -246,29 +255,29 @@ inline constexpr std::array<MusicId, 12> kGeneralMusicTracks = {
     MusicId::Nightingale     // 11: 0x3B
 };
 
-// Independence Tunes in the order they appear in @PICKINDEPENDENCE (options 0..4)
+// Independence Tunes in the order they appear in @PICKINDEPENDENCE (options 0..4 -> 0x29..0x2D)
 inline constexpr std::array<MusicId, 5> kIndependenceMusicTracks = {
-    MusicId::LoveForever,              // 0: 0x28
-    MusicId::YorkFusiliers,            // 1: 0x29
-    MusicId::WashingtonArtilleryMarch, // 2: 0x2A
-    MusicId::RoadToBoston,             // 3: 0x2B
-    MusicId::IndependenceWay           // 4: 0x2C
+    MusicId::LoveForever,              // 0: 0x29
+    MusicId::YorkFusiliers,            // 1: 0x2A
+    MusicId::WashingtonArtilleryMarch, // 2: 0x2B
+    MusicId::RoadToBoston,             // 3: 0x2C
+    MusicId::IndependenceWay           // 4: 0x2D
 };
 
-// Military Tunes in the order they appear in @PICKMILITARY (options 0..3)
+// Military Tunes in the order they appear in @PICKMILITARY (options 0..3 -> 0x2E..0x31)
 inline constexpr std::array<MusicId, 4> kMilitaryMusicTracks = {
-    MusicId::TheReveille,         // 0: 0x2D
-    MusicId::SuccessfulCampaign,  // 1: 0x2E
-    MusicId::MorellisLesson,      // 2: 0x2F
-    MusicId::ToArms               // 3: 0x30
+    MusicId::TheReveille,         // 0: 0x2E
+    MusicId::SuccessfulCampaign,  // 1: 0x2F
+    MusicId::MorellisLesson,      // 2: 0x30
+    MusicId::ToArms               // 3: 0x31
 };
 
-// Indian Tunes in the order they appear in @PICKINDIAN (options 0..3)
+// Indian Tunes in the order they appear in @PICKINDIAN (options 0..3 -> 0x32, 0x33, 0x35, 0x36)
 inline constexpr std::array<MusicId, 4> kIndianMusicTracks = {
-    MusicId::IndianVictory,   // 0: 0x31
-    MusicId::Natives,         // 1: 0x32
-    MusicId::Tenochtitlan,    // 2: 0x33
-    MusicId::PizarroAtCuzco   // 3: 0x35
+    MusicId::IndianVictory,   // 0: 0x32
+    MusicId::Natives,         // 1: 0x33
+    MusicId::Tenochtitlan,    // 2: 0x35
+    MusicId::PizarroAtCuzco   // 3: 0x36
 };
 
 } // namespace Colonize

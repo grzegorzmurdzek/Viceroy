@@ -6,6 +6,7 @@
 #include "screens/DeclarationSignatureScreen.h"
 #include "screens/EditTradeRouteScreen.h"
 #include "screens/KingAudienceScreen.h"
+#include "screens/KingThroneScreen.h"
 #include "screens/OpeningCinematicScreen.h"
 #include "managers/SoundManager.h"
 #include "UnitActionSystem.h"
@@ -16,6 +17,7 @@
 #include "game/TradeRouteSystem.h"
 #include "game/UnitSelectionDialog.h"
 #include "game/ai/AITurnManager.h"
+#include "game/ai/ClassicDiplomacyStrategy.h"
 #include "models/Colony.h"
 #include "rendering/LabelManager.h"
 #include "rendering/RenderUtils.h"
@@ -303,7 +305,9 @@ void GameScreen::openBuildColonyDialog() {
             if (Colony::canAddUnitToColony(cols[i], active, gameState())) {
                 const int cx = cols[i].x;
                 const int cy = cols[i].y;
-                if (Colony::addUnitToColony(cols[i], gameState(), active) >= 0) {
+                const int newCitizenIdx = Colony::addUnitToColony(cols[i], gameState(), active);
+                if (newCitizenIdx >= 0) {
+                    Colony::autoAssignCitizen(cols[i], newCitizenIdx, gameState(), getGameData().get());
                     gameState().updateUnitLayer1Bit(cx, cy);
                     _mapViewport.markMapDirty();
                     focusNextMovableUnit();
@@ -1308,7 +1312,47 @@ void GameScreen::openDialogByName(const std::string& dialogName) {
             _activeDialog->setOptionActivatedCallback([this](Dialog& dlg, int optIdx) {
                 const std::string_view optId = dlg.getOptionId(optIdx);
                 closeActiveDialog();
-                if (optId == "seq_king_audience") {
+                auto openNationPicker = [this](KingThroneScene scene) {
+                    if (!getDialogManager()) {
+                        pushScreen(std::make_unique<KingThroneScreen>(
+                            scene, gameState().getHumanNation()));
+                        return;
+                    }
+                    auto natDlg = getDialogManager()->createDialog("VICEROY_SEQUENCE_NATION");
+                    if (!natDlg) {
+                        pushScreen(std::make_unique<KingThroneScreen>(
+                            scene, gameState().getHumanNation()));
+                        return;
+                    }
+                    const int curNat = static_cast<int>(gameState().getHumanNation());
+                    if (curNat >= 0 && curNat < static_cast<int>(natDlg->getOptions().size())) {
+                        natDlg->setSelectedIndex(curNat);
+                    }
+                    natDlg->setOptionActivatedCallback([this, scene](Dialog& nd, int idx) {
+                        const std::string_view natId = nd.getOptionId(idx);
+                        closeActiveDialog();
+                        Colonize::Nation chosen = gameState().getHumanNation();
+                        if (natId == "nat_english") {
+                            chosen = Colonize::Nation::English;
+                        } else if (natId == "nat_french") {
+                            chosen = Colonize::Nation::French;
+                        } else if (natId == "nat_spanish") {
+                            chosen = Colonize::Nation::Spanish;
+                        } else if (natId == "nat_dutch") {
+                            chosen = Colonize::Nation::Dutch;
+                        }
+                        pushScreen(std::make_unique<KingThroneScreen>(scene, chosen));
+                    });
+                    setActiveDialog(std::move(natDlg));
+                };
+
+                if (optId == "seq_king_intro") {
+                    openNationPicker(KingThroneScene::NewGameAudience);
+                } else if (optId == "seq_king_lose") {
+                    openNationPicker(KingThroneScene::KingLose);
+                } else if (optId == "seq_king_win") {
+                    openNationPicker(KingThroneScene::KingWin);
+                } else if (optId == "seq_king_audience") {
                     const auto nation = gameState().getHumanNation();
                     const int curTax = static_cast<int>(gameState().getTaxRate(nation));
                     const int delta = 5;
@@ -1979,25 +2023,15 @@ void GameScreen::executeDeclarationOfIndependence(const std::string& leaderName)
 
     const auto humanNation = state.getHumanNation();
     const uint8_t nationIdx = static_cast<uint8_t>(humanNation);
-    if (state.getHeader().kingRefNation < 0) {
-        int pickedRef = -1;
-        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
-            if (n != static_cast<int>(nationIdx) &&
-                state.getPlayerControl(n) == Colonize::PlayerControl::Withdrawn) {
-                pickedRef = n;
-                break;
-            }
-        }
-        if (pickedRef < 0) {
-            for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
-                if (n != static_cast<int>(nationIdx)) {
-                    pickedRef = n;
-                    break;
-                }
-            }
-        }
-        if (pickedRef >= 0) {
-            state.getHeader().kingRefNation = static_cast<int16_t>(pickedRef);
+    if (getGameData()) {
+        AI::AIDiplomacyPrompt succPrompt;
+        if (AI::ClassicDiplomacyStrategy::ensureKingRefNationSlot(
+                state, *getGameData(), &succPrompt, /*requireThresholds=*/false)) {
+            TurnAlert succAlert;
+            succAlert.kind = TurnAlertKind::AIEvent;
+            succAlert.dialogName = succPrompt.dialogName;
+            succAlert.aiPrompt = succPrompt;
+            _turnAlerts.push_back(succAlert);
         }
     }
 
@@ -2013,9 +2047,12 @@ void GameScreen::executeDeclarationOfIndependence(const std::string& leaderName)
             if (u.type == 0xFF || u.isInEuropeOrTransit() || u.owner != nationIdx) continue;
             if (u.x == col.x && u.y == col.y) {
                 const auto uType = static_cast<Colonize::UnitType>(u.type);
-                if (uType == Colonize::UnitType::Dragoon || uType == Colonize::UnitType::Soldier ||
-                    u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon) ||
-                    u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier)) {
+                const bool isArmedSoldierOrDragoon =
+                    (uType == Colonize::UnitType::Soldier || uType == Colonize::UnitType::Dragoon);
+                const bool isVeteranProf =
+                    (u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
+                     u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon));
+                if (isArmedSoldierOrDragoon && isVeteranProf) {
                     vetIndices.push_back(static_cast<int>(uIdx));
                 }
             }
@@ -2026,16 +2063,20 @@ void GameScreen::executeDeclarationOfIndependence(const std::string& leaderName)
         int numToPromote = std::max(1, static_cast<int>((vetIndices.size() * solPct + 50) / 100));
         numToPromote = std::min(numToPromote, static_cast<int>(vetIndices.size()));
 
-        std::string lastPromotedType = "Soldiers";
+        std::string lastPromotedType;
+        if (const auto* sInfo = getGameData() ? getGameData()->getUnitByIndex(static_cast<uint8_t>(Colonize::UnitType::Soldier)) : nullptr) {
+            lastPromotedType = sInfo->name;
+        }
         for (int i = 0; i < numToPromote; ++i) {
             auto& u = state.getUnits()[vetIndices[i]];
             const auto uType = static_cast<Colonize::UnitType>(u.type);
-            if (uType == Colonize::UnitType::Dragoon || u.profession == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)) {
+            if (const auto* uInfo = getGameData() ? getGameData()->getUnitByIndex(u.type) : nullptr) {
+                lastPromotedType = uInfo->name;
+            }
+            if (uType == Colonize::UnitType::Dragoon) {
                 u.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry);
-                lastPromotedType = "Dragoons";
             } else {
                 u.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy);
-                lastPromotedType = "Soldiers";
             }
         }
 
@@ -3644,8 +3685,17 @@ void GameScreen::resolveAndAnimateCombat(int attackerUnitIndex, int targetX, int
         fromY = att->y;
         attOwner = att->owner;
     }
-    const int defIdx = odds.defenderUnitIndex;
-    CombatResult result = CombatSystem::resolveCombat(gameState(), *getGameData(), odds);
+    CombatOdds committedOdds = odds;
+    if (odds.defenderColonyIndex >= 0) {
+        const int committedDefIdx = CombatSystem::findStrongestDefender(
+            gameState(), *getGameData(), targetX, targetY, attackerUnitIndex,
+            /*allowPaulRevereMuster=*/true);
+        committedOdds = CombatSystem::calculateCombatOdds(
+            gameState(), *getGameData(), attackerUnitIndex, committedDefIdx,
+            odds.defenderColonyIndex, odds.defenderVillageIndex);
+    }
+    const int defIdx = committedOdds.defenderUnitIndex;
+    CombatResult result = CombatSystem::resolveCombat(gameState(), *getGameData(), committedOdds);
     const bool attackerRemoved =
         (!result.attackerWon && result.attackerLoss != CombatLossType::None &&
          result.attackerNewType < 0);
@@ -3671,16 +3721,22 @@ void GameScreen::resolveAndAnimateCombat(int attackerUnitIndex, int targetX, int
 void GameScreen::executeCombatEncounter(int activeUnit, int targetX, int targetY, const CombatIntent& intent) {
     if (!getGameData()) return;
 
-    int defIdx = CombatSystem::findStrongestDefender(gameState(), *getGameData(), targetX, targetY, activeUnit);
-    CombatOdds odds = CombatSystem::calculateCombatOdds(gameState(), *getGameData(), activeUnit, defIdx,
-                                                        intent.targetColonyIndex, intent.targetVillageIndex);
-
-    if (gameState().isCombatAnalysisEnabled()) {
-        promptCombatAnalysisDialog(activeUnit, targetX, targetY, odds, intent);
-        return;
-    }
+    auto proceedAfterFatigueCheck = [this, activeUnit, targetX, targetY, intent]() {
+        if (!getGameData()) return;
+        const bool previewOnly = gameState().isCombatAnalysisEnabled();
+        int defIdx = CombatSystem::findStrongestDefender(
+            gameState(), *getGameData(), targetX, targetY, activeUnit, !previewOnly);
+        CombatOdds odds = CombatSystem::calculateCombatOdds(gameState(), *getGameData(), activeUnit, defIdx,
+                                                            intent.targetColonyIndex, intent.targetVillageIndex);
+        if (previewOnly) {
+            promptCombatAnalysisDialog(activeUnit, targetX, targetY, odds, intent);
+            return;
+        }
+        resolveAndAnimateCombat(activeUnit, targetX, targetY, odds);
+    };
 
     // Check if attacking land unit is fatigued (< 1 full move left) and prompt @HALF
+    // before findStrongestDefender() so cancelling @HALF never triggers Paul Revere muster.
     const auto* u = gameState().getUnit(activeUnit);
     if (u && !MovementSystem::isNavalUnit(*getGameData(), u->type)) {
         const int maxSub = MovementSystem::getMaxSubPoints(*getGameData(), u->type);
@@ -3689,10 +3745,10 @@ void GameScreen::executeCombatEncounter(int activeUnit, int targetX, int targetY
             auto dlg = getDialogManager()->createDialog("HALF");
             if (dlg) {
                 dlg->setPlaceholder("%NUMBER0", std::to_string(remSub));
-                dlg->setOptionActivatedCallback([this, activeUnit, targetX, targetY, odds](Dialog&, int optIdx) {
+                dlg->setOptionActivatedCallback([this, proceedAfterFatigueCheck](Dialog&, int optIdx) {
                     closeActiveDialog();
                     if (optIdx == 0) { // Charge!
-                        resolveAndAnimateCombat(activeUnit, targetX, targetY, odds);
+                        proceedAfterFatigueCheck();
                     }
                 });
                 setActiveDialog(std::move(dlg));
@@ -3701,15 +3757,19 @@ void GameScreen::executeCombatEncounter(int activeUnit, int targetX, int targetY
         }
     }
 
-    resolveAndAnimateCombat(activeUnit, targetX, targetY, odds);
+    proceedAfterFatigueCheck();
 }
 
 void GameScreen::promptCombatAnalysisDialog(int activeUnit, int targetX, int targetY, const CombatOdds& odds, const CombatIntent& intent) {
+    _activeCombatIsAIAttack = false;
     _activeCombatAttackerIndex = activeUnit;
     _activeCombatTargetX = targetX;
     _activeCombatTargetY = targetY;
     _activeCombatOdds = odds;
     _activeCombatIntent = intent;
+    _activeCombatAttackerSnapshot.reset();
+    _activeCombatDefenderSnapshot.reset();
+    _activeCombatOnDismiss = nullptr;
 
     DialogSpec spec;
     spec.name = "COMBAT ANALYSIS";
@@ -3725,8 +3785,13 @@ void GameScreen::promptCombatAnalysisDialog(int activeUnit, int targetX, int tar
 
     spec.optionActivatedCallback = [this, activeUnit, targetX, targetY, odds](Dialog&, int optIdx) {
         closeActiveDialog();
+        _activeCombatIsAIAttack = false;
+        _activeCombatAttackerIndex = -1;
         _activeCombatOdds.reset();
         _activeCombatIntent.reset();
+        _activeCombatAttackerSnapshot.reset();
+        _activeCombatDefenderSnapshot.reset();
+        _activeCombatOnDismiss = nullptr;
         if (optIdx == 0) { // Attack
             resolveAndAnimateCombat(activeUnit, targetX, targetY, odds);
         }
@@ -3737,6 +3802,37 @@ void GameScreen::promptCombatAnalysisDialog(int activeUnit, int targetX, int tar
         dlg = std::make_unique<Dialog>(spec);
     }
     _activeDialogOnDismiss = [this]() { focusNextMovableUnit(); };
+    setActiveDialog(std::move(dlg));
+}
+
+void GameScreen::promptAICombatAnalysisDialog(const AI::AIMoveEvent& moveEv, std::function<void()> onDismiss) {
+    if (!moveEv.combatOdds.has_value()) {
+        if (onDismiss) onDismiss();
+        return;
+    }
+
+    _activeCombatIsAIAttack = true;
+    _activeCombatAttackerIndex = moveEv.unitIndex;
+    _activeCombatTargetX = moveEv.toX;
+    _activeCombatTargetY = moveEv.toY;
+    _activeCombatOdds = *moveEv.combatOdds;
+    _activeCombatIntent.reset();
+    _activeCombatAttackerSnapshot = moveEv.unitSnapshot;
+    if (moveEv.hasDefenderSnapshot) {
+        _activeCombatDefenderSnapshot = moveEv.defenderSnapshot;
+    } else {
+        _activeCombatDefenderSnapshot.reset();
+    }
+    _activeCombatOnDismiss = std::move(onDismiss);
+
+    DialogSpec spec;
+    spec.name = "COMBAT ANALYSIS";
+    spec.width = 214;
+
+    auto dlg = getDialogManager() ? getDialogManager()->createDialog(spec) : nullptr;
+    if (!dlg) {
+        dlg = std::make_unique<Dialog>(spec);
+    }
     setActiveDialog(std::move(dlg));
 }
 
@@ -3810,7 +3906,15 @@ void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog
     const int unitRowY = dialogY + 23;
 
     // Attacker unit sprite with badge
-    const auto* atkUnit = gameState().getUnit(odds.attackerUnitIndex);
+    const Colonize::UnitData* atkUnit = _activeCombatAttackerSnapshot.has_value()
+        ? &(*_activeCombatAttackerSnapshot)
+        : gameState().getUnit(odds.attackerUnitIndex);
+    Colonize::UnitData synthAtkUnit{};
+    if (!atkUnit) {
+        synthAtkUnit.type = odds.attackerType;
+        synthAtkUnit.owner = odds.attackerOwner;
+        atkUnit = &synthAtkUnit;
+    }
     if (atkUnit && getAssetManager()) {
         auto iconsSS = getAssetManager()->loadSpriteSheet("ICONS.SS");
         if (iconsSS) {
@@ -3841,9 +3945,11 @@ void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog
     const int rightValX = dialogX + 198;
 
     // Defender unit sprite with badge
-    const auto* defUnit = (odds.defenderUnitIndex >= 0 && odds.defenderUnitIndex < static_cast<int>(gameState().getUnits().size()))
-                        ? gameState().getUnit(odds.defenderUnitIndex)
-                        : nullptr;
+    const Colonize::UnitData* defUnit = _activeCombatDefenderSnapshot.has_value()
+        ? &(*_activeCombatDefenderSnapshot)
+        : ((odds.defenderUnitIndex >= 0 && odds.defenderUnitIndex < static_cast<int>(gameState().getUnits().size()))
+            ? gameState().getUnit(odds.defenderUnitIndex)
+            : nullptr);
     Colonize::UnitData synthDefUnit{};
     if (!defUnit) {
         synthDefUnit.type = odds.defenderType;
@@ -3883,15 +3989,20 @@ void GameScreen::renderCombatAnalysisDialog(SDL_Renderer* renderer, const Dialog
                                      _activeCombatTargetX, _activeCombatTargetY,
                                      thumbRect, false, true, true);
         } else if (mod.label == "Colony" || mod.label == "Fortified") {
-            if (odds.defenderColonyIndex >= 0 && odds.defenderColonyIndex < static_cast<int>(gameState().getColonies().size())) {
-                const auto& col = gameState().getColonies()[odds.defenderColonyIndex];
+            if (odds.defenderColonyIndex >= 0) {
                 size_t spriteIdx = 8; // Stockade
-                if (col.buildings.stockade >= 4 || col.buildings.stockade == 7) {
+                if (const auto* col = gameState().getColonyAt(_activeCombatTargetX, _activeCombatTargetY)) {
+                    if (col->buildings.stockade >= 4 || col->buildings.stockade == 7) {
+                        spriteIdx = 10; // Fortress
+                    } else if (col->buildings.stockade >= 2 || col->buildings.stockade == 3) {
+                        spriteIdx = 9;  // Fort
+                    } else if (col->buildings.stockade >= 1) {
+                        spriteIdx = 8;  // Stockade
+                    }
+                } else if (mod.percent >= 200) {
                     spriteIdx = 10; // Fortress
-                } else if (col.buildings.stockade >= 2 || col.buildings.stockade == 3) {
+                } else if (mod.percent >= 150) {
                     spriteIdx = 9;  // Fort
-                } else if (col.buildings.stockade >= 1) {
-                    spriteIdx = 8;  // Stockade
                 }
                 drawSprite(renderer, "BUILDING.SS", spriteIdx, rightIconX, modY - 1, sX, sY);
             }
@@ -4090,10 +4201,47 @@ void GameScreen::presentCombatResultDialog(const CombatResult& result) {
         dlg->setPlaceholder("%NUMBER" + std::to_string(i) + "$", std::to_string(result.numberTokens[i]));
     }
 
-    _activeDialogOnDismiss = [this]() { focusNextMovableUnit(); };
-    dlg->setOptionActivatedCallback([this](Dialog&, int) {
-        closeActiveDialog();
+    const bool showIndianBow = result.destroyedTribalCapital &&
+                               result.bowedTribeIndex >= 0 &&
+                               result.bowedTribeIndex < Colonize::NUM_INDIAN_NATIONS &&
+                               result.odds.attackerOwner < Colonize::NUM_NATIONS;
+    const int bowedTribeIdx = result.bowedTribeIndex;
+    const uint8_t conquerorNation = result.odds.attackerOwner;
+
+    auto finishCombatDialog = [this, showIndianBow, bowedTribeIdx, conquerorNation]() {
+        if (showIndianBow && getDialogManager()) {
+            if (auto bowDlg = getDialogManager()->createDialog("INDIANBOW")) {
+                std::string tribeName = "Indian";
+                std::string attNat = "European";
+                if (getGameData()) {
+                    if (bowedTribeIdx < static_cast<int>(getGameData()->getTribes().size())) {
+                        tribeName = getGameData()->getTribes()[bowedTribeIdx].singularName;
+                    }
+                    if (conquerorNation < getGameData()->getCountries().size()) {
+                        attNat = getGameData()->getCountries()[conquerorNation].nationality;
+                    }
+                }
+                bowDlg->setPortraitAsset(NativeSystem::getPortraitAssetForTribe(
+                    gameState(), static_cast<uint8_t>(bowedTribeIdx), conquerorNation));
+                bowDlg->setPlaceholder("%STRING0", tribeName);
+                bowDlg->setPlaceholder("%STRING1", attNat);
+                _activeDialogOnDismiss = [this]() { focusNextMovableUnit(); };
+                bowDlg->setOptionActivatedCallback([this](Dialog&, int) {
+                    closeActiveDialog();
+                    focusNextMovableUnit();
+                });
+                setActiveDialog(std::move(bowDlg));
+                _mapViewport.markMapDirty();
+                return;
+            }
+        }
         focusNextMovableUnit();
+    };
+
+    _activeDialogOnDismiss = finishCombatDialog;
+    dlg->setOptionActivatedCallback([this, finishCombatDialog](Dialog&, int) {
+        closeActiveDialog();
+        finishCombatDialog();
     });
 
     setActiveDialog(std::move(dlg));

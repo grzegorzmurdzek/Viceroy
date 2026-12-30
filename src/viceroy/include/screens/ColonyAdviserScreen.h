@@ -40,6 +40,7 @@ public:
         std::string buildingName;
         int turnsRemaining;
         int solPercent;
+        uint8_t popColorIndex = PaletteIndex::White;
         int bellsPerTurn = 1;
         int buildingTier = 0; // 0=Basic, 1=Stockade, 2=Fort, 3=Fortress
         int pressTier = 0;    // 0=None, 1=Press, 2=Newspaper

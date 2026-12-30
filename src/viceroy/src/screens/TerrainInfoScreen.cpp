@@ -13,15 +13,17 @@
 namespace Viceroy {
 
 static int getTerrainCharacteristicResource(uint8_t l0) {
-    const bool isWater = (l0 & Colonize::TerrainFeature::Sea) == Colonize::TerrainFeature::Sea;
-    const bool isForest = !isWater && ((l0 & 0x18) != 0);
+    if (Colonize::isArcticTile(l0)) return -1;
+    if (Colonize::isWaterTile(l0)) {
+        return ((l0 & 0x07) == 2) ? -1 : Colonize::PhysResource::Fishery;
+    }
     const bool isMountain = (l0 & 0xA0) == 0xA0;
     const bool isHill = (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+    const bool isForest = !isMountain && !isHill && ((l0 & 0x18) != 0);
     int baseType = l0 & 0x07;
 
-    if (isWater) return Colonize::PhysResource::Fishery;
     if (isMountain) return Colonize::PhysResource::BigSilver;
-    if (isHill) return Colonize::PhysResource::IronOre;
+    if (isHill) return Colonize::PhysResource::OreDeposit;
 
     if (isForest) {
         switch (baseType) {
@@ -332,6 +334,9 @@ void TerrainInfoScreen::render(SDL_Renderer* renderer) {
     } else if (resSprite == Colonize::PhysResource::IronOre) {
         primeResName = getResourceName(6, "Minerals");
         primeOreStr = "+3";
+    } else if (resSprite == Colonize::PhysResource::OreDeposit) {
+        primeResName = getResourceName(13, "Ore Deposit");
+        primeOreStr = "+2";
     } else if (resSprite == Colonize::PhysResource::Oasis) {
         primeResName = getResourceName(1, "Oasis");
         primeFarmerStr = "+2";

@@ -1,4 +1,5 @@
 #include "screens/LaborAdviserScreen.h"
+#include "game/UnitActionSystem.h"
 #include "managers/AssetManager.h"
 #include "rendering/EntityRenderer.h"
 #include "rendering/RenderUtils.h"
@@ -124,7 +125,8 @@ void LaborAdviserScreen::gatherLaborData() {
     const auto& units = _gameState.getUnits();
     for (size_t uIdx = 0; uIdx < units.size(); ++uIdx) {
         const auto& u = units[uIdx];
-        if (u.owner != static_cast<uint8_t>(humanNation)) continue;
+        if (u.owner != static_cast<uint8_t>(humanNation) ||
+            UnitActionSystem::isREFUnit(_gameState, u)) continue;
 
         bool isColonistUnit = (
             u.type == static_cast<uint8_t>(Colonize::UnitType::Colonist) ||

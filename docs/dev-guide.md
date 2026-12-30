@@ -44,7 +44,7 @@ Viceroy/
 │   │   ├── managers/   # AssetManager, FontManager, SoundManager (SFX & MIDI mixer), and MusicScheduler
 │   │   ├── models/     # Domain models (Colony economic, yield, construction, and school model)
 │   │   ├── game/       # Runtime GameState, Movement, FogOfWar, NewGameSetup, Exploration, Turn, Combat, Congress, Native, TradeRoute, UnitAction, HallOfFame systems, game/ai/, & game/mapgen/
-│   │   └── screens/    # Screen stack (MainMenu, GameScreen, ColonyScreen, Europe, Woodcut, Advisers, Colonizopedia, KingAudience, Closing, Cinematics)
+│   │   └── screens/    # Screen stack (MainMenu, GameScreen, ColonyScreen, Europe, Woodcut, Advisers, Colonizopedia, KingAudience, KingThrone, Closing, Cinematics)
 │   └── viewer/         # Interactive SDL2 inspection viewer using Strategy Pattern:
 │       └── strategies/ # Dedicated strategy viewers (Map, Sprite, Picture, Font, Animation, Audio, Soundtrack, Palette)
 ├── tools/              # Diagnostic utilities (font_inspector, check_font, compare_sprites, find_colors, colony_verifier)

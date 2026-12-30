@@ -3002,6 +3002,289 @@ void test_ai_logic_audit_fixes(const Colonize::GameData& gd) {
   }
 }
 
+void test_ai_attacks_military_escort_before_treasure(const Colonize::GameData &gd) {
+  // 1. Native Brave at war attacks a tile containing Treasure (idx 0) + Dragoon (idx 1):
+  //    must engage the Dragoon first and leave the Treasure intact!
+  {
+    auto st = makeTestWorld(gd);
+    Colonize::TribeData v{};
+    v.x = 15;
+    v.y = 12;
+    v.nation = 4; // Inca (tribe 0)
+    v.population = 5;
+    st->getTribes().push_back(v);
+    CombatSystem::setWar(*st, 0, 4, true);
+
+    auto treasure = makeUnit(0, Colonize::UnitType::Treasure,
+                             Colonize::Profession::FreeColonist, 15, 15);
+    treasure.profession = 50; // 5000 gold
+    const int treasureIdx = st->addUnit(treasure);
+
+    auto dragoon = makeUnit(0, Colonize::UnitType::Dragoon,
+                            Colonize::Profession::VeteranSoldier, 15, 15);
+    st->addUnit(dragoon);
+
+    auto brave = makeUnit(4, Colonize::UnitType::Brave,
+                          Colonize::Profession::FreeColonist, 15, 14);
+    brave.homeSettlementIdx = 0;
+    st->addUnit(brave);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.setRandomSource(std::make_unique<DeterministicRandomSource>(7));
+    auto rep = mgr.executeNativeTribeTurn(*st, gd, 0);
+    assert(rep.battlesInitiated >= 1);
+
+    // Treasure must still belong to England and remain intact on (15, 15)
+    bool foundIntactTreasure = false;
+    for (const auto &u : st->getUnits()) {
+      if (u.type == static_cast<uint8_t>(Colonize::UnitType::Treasure) &&
+          u.owner == 0 && u.x == 15 && u.y == 15) {
+        foundIntactTreasure = true;
+      }
+    }
+    assert(foundIntactTreasure);
+    (void)treasureIdx;
+  }
+
+  // 2. European AI Dragoon at war attacks a tile containing Treasure (idx 0) + Soldier (idx 1):
+  //    must engage the Soldier first and leave the Treasure intact!
+  {
+    auto st = makeTestWorld(gd);
+    st->setPlayerControl(0, Colonize::PlayerControl::Human);
+    st->setPlayerControl(1, Colonize::PlayerControl::AI);
+    CombatSystem::setWar(*st, 0, 1, true);
+    st->addColony(makeColony(1, 20, 16, "Quebec", 3));
+    st->addUnit(makeUnit(1, Colonize::UnitType::Soldier,
+                         Colonize::Profession::VeteranSoldier, 20, 16));
+    st->addUnit(makeUnit(1, Colonize::UnitType::Soldier,
+                         Colonize::Profession::VeteranSoldier, 20, 16));
+
+    auto treasure = makeUnit(0, Colonize::UnitType::Treasure,
+                             Colonize::Profession::FreeColonist, 20, 20);
+    treasure.profession = 50; // 5000 gold
+    st->addUnit(treasure);
+
+    auto escort = makeUnit(0, Colonize::UnitType::Soldier,
+                           Colonize::Profession::FreeColonist, 20, 20);
+    st->addUnit(escort);
+
+    auto french = makeUnit(1, Colonize::UnitType::Dragoon,
+                           Colonize::Profession::VeteranSoldier, 20, 19);
+    french.order = kOrderAI14;
+    french.setGotoTarget(20, 20);
+    const int frenchIdx = st->addUnit(french);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.getBlackboard().nations[1].diplomacyWith[0].firstContactDone = true;
+    mgr.setRandomSource(std::make_unique<DeterministicRandomSource>(7));
+    auto rep = mgr.executeEuropeanNationTurn(*st, gd, 1);
+    assert(rep.battlesInitiated >= 1);
+    (void)frenchIdx;
+
+    // Treasure must still belong to England and remain intact on (20, 20)
+    bool foundIntactTreasure = false;
+    for (const auto &u : st->getUnits()) {
+      if (u.type == static_cast<uint8_t>(Colonize::UnitType::Treasure) &&
+          u.owner == 0 && u.x == 20 && u.y == 20) {
+        foundIntactTreasure = true;
+      }
+    }
+    assert(foundIntactTreasure);
+  }
+}
+
+void test_ai_land_units_never_attack_ships_or_embarked_units(
+    const Colonize::GameData &gd) {
+  std::cout << "[Test] AI land units (Native & European) never target or attack ships or embarked units..."
+            << std::endl;
+
+  // 1. Hostile Native Mounted Warrior on shore adjacent to English Caravel carrying a Colonist:
+  //    must NOT initiate combat against the ship or the embarked passenger!
+  {
+    auto st = makeTestWorld(gd);
+    st->setPlayerControl(0, Colonize::PlayerControl::Human);
+
+    // Make (21, 20) water adjacent to land (20, 20)
+    Colonize::MapTile water{};
+    water.full = 0x19;
+    st->setTile(0, 21, 20, water);
+
+    Colonize::TribeData v{};
+    v.nation = 4 + 0;
+    v.x = 18;
+    v.y = 20;
+    v.population = 3;
+    v.setAlarm(0, 100);
+    st->getTribes().push_back(v);
+    CombatSystem::setWar(*st, 0, 4, true);
+
+    auto ship = makeUnit(0, Colonize::UnitType::Caravel,
+                         Colonize::Profession::FreeColonist, 21, 20);
+    const int shipIdx = st->addUnit(ship);
+
+    auto passenger = makeUnit(0, Colonize::UnitType::Colonist,
+                              Colonize::Profession::FreeColonist, 21, 20);
+    passenger.order = UnitActionSystem::kOrderSentry;
+    const int passIdx = st->addUnit(passenger);
+    assert(MovementSystem::boardUnitOntoShip(*st, gd, passIdx, shipIdx));
+
+    auto brave = makeUnit(4, Colonize::UnitType::MountedWarrior,
+                          Colonize::Profession::FreeColonist, 20, 20);
+    brave.homeSettlementIdx = 0;
+    st->addUnit(brave);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.setRandomSource(std::make_unique<DeterministicRandomSource>(11));
+    auto rep = mgr.executeNativeTribeTurn(*st, gd, 0);
+    assert(rep.battlesInitiated == 0);
+    assert(st->getUnit(passIdx) != nullptr &&
+           st->getUnit(passIdx)->type ==
+               static_cast<uint8_t>(Colonize::UnitType::Colonist) &&
+           st->getUnit(passIdx)->owner == 0);
+  }
+
+  // 2. Hostile European AI Dragoon on shore adjacent to English Caravel carrying a Colonist:
+  //    must NOT initiate combat against the ship or the embarked passenger!
+  {
+    auto st = makeTestWorld(gd);
+    st->setPlayerControl(0, Colonize::PlayerControl::Human);
+    st->setPlayerControl(1, Colonize::PlayerControl::AI);
+    CombatSystem::setWar(*st, 0, 1, true);
+
+    Colonize::MapTile water{};
+    water.full = 0x19;
+    st->setTile(0, 21, 20, water);
+
+    st->addColony(makeColony(1, 18, 20, "Quebec", 3));
+
+    auto ship = makeUnit(0, Colonize::UnitType::Caravel,
+                         Colonize::Profession::FreeColonist, 21, 20);
+    const int shipIdx = st->addUnit(ship);
+
+    auto passenger = makeUnit(0, Colonize::UnitType::Colonist,
+                              Colonize::Profession::FreeColonist, 21, 20);
+    passenger.order = UnitActionSystem::kOrderSentry;
+    const int passIdx = st->addUnit(passenger);
+    assert(MovementSystem::boardUnitOntoShip(*st, gd, passIdx, shipIdx));
+
+    auto french = makeUnit(1, Colonize::UnitType::Dragoon,
+                           Colonize::Profession::VeteranSoldier, 20, 20);
+    french.order = kOrderAI14;
+    french.setGotoTarget(21, 20);
+    st->addUnit(french);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.getBlackboard().nations[1].diplomacyWith[0].firstContactDone = true;
+    mgr.setRandomSource(std::make_unique<DeterministicRandomSource>(13));
+    auto rep = mgr.executeEuropeanNationTurn(*st, gd, 1);
+    assert(rep.battlesInitiated == 0);
+    assert(st->getUnit(passIdx) != nullptr &&
+           st->getUnit(passIdx)->type ==
+               static_cast<uint8_t>(Colonize::UnitType::Colonist) &&
+           st->getUnit(passIdx)->owner == 0);
+  }
+}
+
+void test_ai_combat_analysis_event_payload(const Colonize::GameData &gd) {
+  std::cout << "[AI Test] AI combat events attach CombatOdds and pre-combat snapshots..."
+            << std::endl;
+  // 1. European AI attacking a human unit at war
+  {
+    auto st = makeTestWorld(gd);
+    st->setPlayerControl(0, Colonize::PlayerControl::Human);
+    st->setPlayerControl(1, Colonize::PlayerControl::AI);
+    CombatSystem::setWar(*st, 0, 1, true);
+    st->addColony(makeColony(1, 20, 16, "Quebec", 3));
+    st->addUnit(makeUnit(1, Colonize::UnitType::Soldier,
+                         Colonize::Profession::VeteranSoldier, 20, 16));
+
+    auto engSoldier = makeUnit(0, Colonize::UnitType::Soldier,
+                               Colonize::Profession::FreeColonist, 20, 20);
+    st->addUnit(engSoldier);
+
+    auto frenchDragoon = makeUnit(1, Colonize::UnitType::Dragoon,
+                                  Colonize::Profession::VeteranSoldier, 20, 19);
+    frenchDragoon.order = kOrderAI14;
+    frenchDragoon.setGotoTarget(20, 20);
+    st->addUnit(frenchDragoon);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.getBlackboard().nations[1].diplomacyWith[0].firstContactDone = true;
+    mgr.setRandomSource(std::make_unique<DeterministicRandomSource>(7));
+    auto rep = mgr.executeEuropeanNationTurn(*st, gd, 1);
+
+    assert(rep.battlesInitiated >= 1);
+    bool foundCombatAnalysisEvent = false;
+    for (const auto &ev : rep.visibleMoves) {
+      if (ev.isCombat && ev.involvesHumanDefender) {
+        assert(ev.combatOdds.has_value());
+        assert(ev.combatOdds->attackerType ==
+               static_cast<uint8_t>(Colonize::UnitType::Dragoon));
+        assert(ev.combatOdds->defenderOwner == 0);
+        assert(ev.hasDefenderSnapshot);
+        assert(ev.defenderSnapshot.owner == 0);
+        assert(ev.visibleToHuman);
+        foundCombatAnalysisEvent = true;
+        break;
+      }
+    }
+    assert(foundCombatAnalysisEvent);
+  }
+
+  // 2. Native AI attacking an adjacent human unit
+  {
+    auto st = makeTestWorld(gd);
+    st->setPlayerControl(0, Colonize::PlayerControl::Human);
+    st->addColony(makeColony(0, 14, 20, "Jamestown", 3));
+    Colonize::TribeData v{};
+    v.x = 24;
+    v.y = 20;
+    v.nation = 4; // Tribe 0
+    v.population = 3;
+    v.setAlarm(0, 100);
+    st->getTribes().push_back(v);
+    CombatSystem::setWar(*st, 0, 4, true);
+
+    auto engSoldier = makeUnit(0, Colonize::UnitType::Soldier,
+                               Colonize::Profession::FreeColonist, 21, 20);
+    st->addUnit(engSoldier);
+
+    auto brave = makeUnit(4, Colonize::UnitType::ArmedBrave,
+                          Colonize::Profession::FreeColonist, 22, 20);
+    brave.homeSettlementIdx = 0;
+    st->addUnit(brave);
+
+    AITurnManager mgr;
+    mgr.initializeDefaults(*st, gd);
+    mgr.setRandomSource(std::make_unique<DeterministicRandomSource>(7));
+    auto rep = mgr.executeNativeTribeTurn(*st, gd, 0);
+
+    assert(rep.battlesInitiated >= 1);
+    bool foundNativeCombatEvent = false;
+    for (const auto &ev : rep.visibleMoves) {
+      if (ev.isCombat && ev.involvesHumanDefender) {
+        assert(ev.combatOdds.has_value());
+        assert(ev.combatOdds->defenderOwner == 0);
+        assert(ev.hasDefenderSnapshot);
+        assert(ev.visibleToHuman);
+        // Native raids must compute combat odds before consuming movement so
+        // braves do not suffer a bogus -100% Fatigue penalty.
+        for (const auto &mod : ev.combatOdds->attackModifiers) {
+          assert(mod.label != "Fatigue");
+        }
+        foundNativeCombatEvent = true;
+        break;
+      }
+    }
+    assert(foundNativeCombatEvent);
+  }
+}
+
 } // namespace
 
 int main() {
@@ -3026,6 +3309,9 @@ int main() {
   test_ai_land_units_never_path_or_step_over_water(gd);
   test_generated_map_ai_ships_sail_disembark_and_found_colonies(gd);
   test_ai_logic_audit_fixes(gd);
+  test_ai_attacks_military_escort_before_treasure(gd);
+  test_ai_land_units_never_attack_ships_or_embarked_units(gd);
+  test_ai_combat_analysis_event_payload(gd);
   std::cout << "All Epic 8 AI system tests PASSED!" << std::endl;
   return 0;
 }

@@ -2,6 +2,7 @@
 #include "FontManager.h"
 #include "colonize/GameData.h"
 #include "game/MovementSystem.h"
+#include "models/Colony.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -78,7 +79,7 @@ int EntityRenderer::getCitizenSpriteIndex(uint8_t prof) {
     if (prof == 26) return 107; // Petty Criminal
     if (prof == 25) return 106; // Indentured Servant
     if (prof == 22) return 60; // Seasoned Scout on foot
-    if (prof == 23) return 102; // Veteran Dragoon on foot (Veteran Soldier)
+    if (prof == 21 || prof == 23) return 59; // Unarmed Veteran Soldier / Veteran Dragoon on foot (without muskets)
     if (prof <= 24) return 81 + prof; // Standard professions
     return 100; // Free Colonist fallback (includes profession 19 and 28)
 }
@@ -90,7 +91,8 @@ int EntityRenderer::getUnitSpriteIndex(const Colonize::UnitData& unit) {
         case Colonize::UnitType::Colonist:
             return getCitizenSpriteIndex(prof);
         case Colonize::UnitType::Soldier:
-            return (prof == 21) ? 102 : 74; // Veteran (21) vs normal (74)
+            return (prof == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier) ||
+                    prof == static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)) ? 102 : 74; // Veteran vs normal
         case Colonize::UnitType::Pioneer:
             return (prof == 20) ? 101 : 73; // Hardy (20) vs normal (73)
         case Colonize::UnitType::Missionary:
@@ -524,6 +526,21 @@ int EntityRenderer::getColonySpriteIndex(uint8_t stockadeLevel) {
         return 0; // Stockade
     }
     return 3; // Basic colony
+}
+
+uint8_t EntityRenderer::getColonyPopulationColorIndex(const Colonize::ColonyData& colony, int solPct) {
+    // MS-DOS VICEROY.EXE (0x448B..0x44A8):
+    //   Default: 0x0F (White)
+    //   statusFlags & 0x04 (Rebel Majority, >= 50%): 0x0A (Bright Green / SelectionGreen)
+    //   statusFlags & 0x02 (Rebel Unanimous, 100% with 95% hysteresis): 0x0B (Bright Cyan / ExclamCyanBright)
+    // Also honor live solPct thresholds so mid-turn changes and unticked colonies display immediately.
+    if ((colony.statusFlags & Colony::kColonyFlagSol100) != 0 || solPct >= 100) {
+        return PaletteIndex::ExclamCyanBright;
+    }
+    if ((colony.statusFlags & Colony::kColonyFlagSol50) != 0 || solPct >= 50) {
+        return PaletteIndex::SelectionGreen;
+    }
+    return PaletteIndex::White;
 }
 
 void EntityRenderer::renderColony(SDL_Renderer* renderer,

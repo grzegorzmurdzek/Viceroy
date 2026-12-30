@@ -111,7 +111,7 @@ public:
     );
 
     /**
-     * Escalate Indian alarm/anger across native tribes or relations.
+     * Escalate Indian alarm/anger for the single nearest native tribe to (tileX, tileY).
      */
     static void escalateIndianAlarm(
         GameState& state,

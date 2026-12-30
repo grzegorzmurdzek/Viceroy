@@ -63,9 +63,10 @@ std::vector<int> getPhysSpriteIndicesGeneric(TileLookup&& getTile0, CoordCheck&&
 
     const int tileType = (tile & Colonize::TerrainFeature::TerrainTypeMask);
     const uint8_t forestBits = tile & Colonize::TerrainFeature::ForestMask;
-    const bool hasForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isMountain = (tile & 0xA0) == 0xA0;
     const bool isHill = (tile & 0x20) != 0 && (tile & 0x80) == 0;
+    const bool hasForest = !isMountain && !isHill &&
+                           (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isMajorRiver = (tile & 0xC0) == 0xC0;
     const bool hasRiver = (tile & 0x40) != 0 && !isMajorRiver;
 
@@ -89,6 +90,9 @@ std::vector<int> getPhysSpriteIndicesGeneric(TileLookup&& getTile0, CoordCheck&&
                 return false;
             }
             const uint8_t neighbor = getTile0(x, y);
+            if ((neighbor & Colonize::TerrainFeature::Hills) != 0) {
+                return false;
+            }
             const uint8_t nForestBits = neighbor & Colonize::TerrainFeature::ForestMask;
             const bool neighborForest = (nForestBits == Colonize::TerrainFeature::LightForest || nForestBits == Colonize::TerrainFeature::HeavyForest);
             const bool isDesertCacti = (neighbor & Colonize::TerrainFeature::TerrainTypeMask) == 1 && neighborForest;
@@ -121,15 +125,19 @@ std::vector<int> getPhysSpriteIndicesGeneric(TileLookup&& getTile0, CoordCheck&&
 template <typename TileLookup>
 int calculateResourceSprite(TileLookup&& getTile0, int mapWidth, int mapHeight, uint8_t terrainByte, uint8_t l1, uint8_t l2, uint8_t offsetByte, int tileX, int tileY) {
     const uint8_t forestBits = terrainByte & Colonize::TerrainFeature::ForestMask;
-    const bool isWater = (forestBits == Colonize::TerrainFeature::Sea);
-    const bool isForest = (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
+    const bool isArctic = Colonize::isArcticTile(terrainByte);
+    const bool isWater = Colonize::isWaterTile(terrainByte);
+    const bool isMountain = !isArctic && !isWater && (terrainByte & 0xA0) == 0xA0;
+    const bool isHill = !isArctic && !isWater && (terrainByte & 0x20) != 0 && (terrainByte & 0x80) == 0;
+    const bool isForest = !isArctic && !isWater && !isMountain && !isHill &&
+                          (forestBits == Colonize::TerrainFeature::LightForest || forestBits == Colonize::TerrainFeature::HeavyForest);
     const bool isDepleted = (l1 & 0x04) != 0;
 
     const int prime = (offsetByte != 0) ? (offsetByte & 0x0F) : 8;
     const int lcr = (offsetByte != 0) ? ((offsetByte >> 4) & 0x0F) : 7;
 
-    // 1. Lost City Rumours (only on land)
-    if (!isWater) {
+    // 1. Lost City Rumours (only on non-arctic land; matches VICEROY.EXE FUN_1373_0540)
+    if (!isWater && !isArctic) {
         static const int rumorPatterns[4][4] = {
             {2, 19, 96, 113},
             {36, 53, 70, 87},
@@ -153,7 +161,11 @@ int calculateResourceSprite(TileLookup&& getTile0, int mapWidth, int mapHeight, 
         }
     }
 
-    // 2. Prime Resources
+    if (isArctic) {
+        return -1;
+    }
+
+    // 2. Prime Resources (matches VICEROY.EXE FUN_1373_0458 & FUN_13d3_0006)
     static const int primePatterns[4][8] = {
         {0, 10, 17, 27, 34, 40, 51, 57},
         {4, 14, 21, 31, 38, 44, 55, 61},
@@ -197,12 +209,15 @@ int calculateResourceSprite(TileLookup&& getTile0, int mapWidth, int mapHeight, 
         }
         if (isPrime) {
             if (isWater) {
-                if (isDepleted) {
-                    return -1;
+                if ((terrainByte & Colonize::TerrainFeature::TerrainTypeMask) == 2 || isDepleted) {
+                    return -1; // Sea Lanes never host Fisheries (DS:0x0188[0x1A] == -1)
                 }
                 bool nearLand = false;
                 for (int dy = -2; dy <= 2 && !nearLand; ++dy) {
                     for (int dx = -2; dx <= 2; ++dx) {
+                        if ((dx == 0 && dy == 0) || (std::abs(dx) == 2 && std::abs(dy) == 2)) {
+                            continue; // Match MS-DOS 20-tile coastal neighborhood (Map.cpp kDx20/kDy20)
+                        }
                         int nx = tileX + dx;
                         int ny = tileY + dy;
                         if (nx >= 1 && nx < mapWidth - 1 && ny >= 1 && ny < mapHeight - 1) {
@@ -220,13 +235,11 @@ int calculateResourceSprite(TileLookup&& getTile0, int mapWidth, int mapHeight, 
                 return -1;
             }
 
-            const bool isMountain = (terrainByte & 0xA0) == 0xA0;
-            const bool isHill = (terrainByte & 0x20) != 0 && (terrainByte & 0x80) == 0;
             if (isMountain) {
                 return isDepleted ? Colonize::PhysResource::SmallSilver : Colonize::PhysResource::BigSilver;
             }
             if (isHill) {
-                return Colonize::PhysResource::IronOre;
+                return isDepleted ? -1 : Colonize::PhysResource::OreDeposit;
             }
 
             if (isDepleted) {

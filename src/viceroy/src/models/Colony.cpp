@@ -3,6 +3,7 @@
 #include "colonize/SpriteIndex.h"
 #include "game/GameState.h"
 #include "game/MovementSystem.h"
+#include "game/NativeSystem.h"
 #include "game/UnitActionSystem.h"
 #include "rendering/TileRenderer.h"
 #include <algorithm>
@@ -110,11 +111,12 @@ getTerrainAtTile(int tileX, int tileY, const GameState &gameState,
     return &gameData->getOtherTerrain()[3]; // Mountains
   }
 
-  const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
-  const bool isHill = !isForest && (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+  const bool isHill = (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
   if (isHill && gameData->getOtherTerrain().size() > 4) {
     return &gameData->getOtherTerrain()[4]; // Hills
   }
+
+  const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
 
   const int baseType = (l0 & 0x07);
   if (isForest) {
@@ -228,9 +230,10 @@ static int getTilePrimeResourceIndex(int tx, int ty,
   const uint8_t forestBits = l0 & 0x18;
   const bool isArctic = Colonize::isArcticTile(l0);
   const bool isWater = Colonize::isWaterTile(l0);
-  const bool isMountain = (l0 & 0xA0) == 0xA0;
-  const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
-  const bool isHill = !isForest && (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+  const bool isMountain = !isArctic && !isWater && (l0 & 0xA0) == 0xA0;
+  const bool isHill = !isArctic && !isWater && (l0 & 0x20) != 0 && (l0 & 0x80) == 0;
+  const bool isForest = !isArctic && !isWater && !isMountain && !isHill &&
+                        (forestBits == 0x08 || forestBits == 0x10);
   const int baseType = (l0 & 0x07);
 
   const uint8_t offsetByte = gameState.getTail().getMapFeatureSeed();
@@ -291,7 +294,29 @@ static int getTilePrimeResourceIndex(int tx, int ty,
     return -1;
   }
   if (isWater) {
-    return !isDepleted ? 7 : -1; // Fishery
+    if (baseType == 2 || isDepleted) {
+      return -1; // Sea Lanes never host Fisheries (DS:0x0188[0x1A] == -1)
+    }
+    bool nearLand = false;
+    const int mapWidth = gameState.getMapWidth();
+    const int mapHeight = gameState.getMapHeight();
+    for (int dy = -2; dy <= 2 && !nearLand; ++dy) {
+      for (int dx = -2; dx <= 2; ++dx) {
+        if ((dx == 0 && dy == 0) || (std::abs(dx) == 2 && std::abs(dy) == 2)) {
+          continue; // Match MS-DOS 20-tile coastal neighborhood (Map.cpp kDx20/kDy20)
+        }
+        const int nx = tx + dx;
+        const int ny = ty + dy;
+        if (nx >= 1 && nx < mapWidth - 1 && ny >= 1 && ny < mapHeight - 1) {
+          const uint8_t nTerrain = gameState.getTile(0, nx, ny).full;
+          if ((nTerrain & Colonize::TerrainFeature::Sea) != Colonize::TerrainFeature::Sea) {
+            nearLand = true;
+            break;
+          }
+        }
+      }
+    }
+    return nearLand ? 7 : -1; // Fishery
   }
   if (isMountain) {
     return isDepleted ? 0 : 12; // Depleted Mine / Silver Deposit
@@ -1491,6 +1516,17 @@ void Colony::assignToTile(Colonize::ColonyData &colony, int offsetIdx,
     }
   }
 
+  if (colony.occupation[citizenIdx] == 18) {
+    for (int s = 0; s < 3; ++s) {
+      if (colony.schoolSlots[s].teacherIdx == citizenIdx) {
+        colony.schoolSlots[s].teacherIdx = 255;
+        colony.schoolSlots[s].studentIdx = 255;
+        colony.schoolSlots[s].turnsWorked = 0;
+        colony.schoolSlots[s].turnsRequired = 0;
+      }
+    }
+  }
+
   colony.tiles[offsetIdx] = static_cast<int8_t>(citizenIdx);
 
   int dx = 0, dy = 0;
@@ -1501,7 +1537,9 @@ void Colony::assignToTile(Colonize::ColonyData &colony, int offsetIdx,
   const uint8_t forestBits = l0 & 0x18;
   const bool isWater = Colonize::isWaterTile(l0);
   const bool isMountain = (l0 & 0xA0) == 0xA0;
-  const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
+  const bool isHill = !isWater && !isMountain && ((l0 & 0x20) != 0) && ((l0 & 0x80) == 0);
+  const bool isForest = !isWater && !isMountain && !isHill &&
+                        (forestBits == 0x08 || forestBits == 0x10);
   const int baseType = (l0 & 0x07);
 
   if (isWater) {
@@ -1509,6 +1547,9 @@ void Colony::assignToTile(Colonize::ColonyData &colony, int offsetIdx,
   } else if (isMountain) {
     colony.occupation[citizenIdx] =
         (colony.profession[citizenIdx] == 7) ? 7 : 6; // Silver / Ore
+  } else if (isHill) {
+    colony.occupation[citizenIdx] =
+        (colony.profession[citizenIdx] == 0) ? 0 : 6; // Farmer if expert, else Ore Miner
   } else if (isForest) {
     if (colony.profession[citizenIdx] == 4)
       colony.occupation[citizenIdx] = 4; // Fur Trapper
@@ -1622,11 +1663,29 @@ int Colony::calculateIndoorWorkerProduction(
 }
 
 void Colony::assignToBuilding(Colonize::ColonyData &colony, int citizenIdx,
-                              uint8_t occupation) {
+                              uint8_t occupation,
+                              const Colonize::GameData *gameData) {
   if (citizenIdx < 0 || citizenIdx >= colony.population)
     return;
-  if (!canAssignToBuilding(colony, occupation))
-    return;
+  if (occupation == 18) {
+    if (checkTeacherEligibility(colony, colony.profession[citizenIdx], gameData,
+                                citizenIdx) != TeacherEligibility::Eligible) {
+      return;
+    }
+  } else {
+    if (!canAssignToBuilding(colony, occupation))
+      return;
+    if (colony.occupation[citizenIdx] == 18) {
+      for (int s = 0; s < 3; ++s) {
+        if (colony.schoolSlots[s].teacherIdx == citizenIdx) {
+          colony.schoolSlots[s].teacherIdx = 255;
+          colony.schoolSlots[s].studentIdx = 255;
+          colony.schoolSlots[s].turnsWorked = 0;
+          colony.schoolSlots[s].turnsRequired = 0;
+        }
+      }
+    }
+  }
 
   for (int t = 0; t < 8; ++t) {
     if (colony.tiles[t] == citizenIdx) {
@@ -1639,6 +1698,16 @@ void Colony::assignToBuilding(Colonize::ColonyData &colony, int citizenIdx,
 void Colony::assignToGrass(Colonize::ColonyData &colony, int citizenIdx) {
   if (citizenIdx < 0 || citizenIdx >= colony.population)
     return;
+  if (colony.occupation[citizenIdx] == 18) {
+    for (int s = 0; s < 3; ++s) {
+      if (colony.schoolSlots[s].teacherIdx == citizenIdx) {
+        colony.schoolSlots[s].teacherIdx = 255;
+        colony.schoolSlots[s].studentIdx = 255;
+        colony.schoolSlots[s].turnsWorked = 0;
+        colony.schoolSlots[s].turnsRequired = 0;
+      }
+    }
+  }
   for (int t = 0; t < 8; ++t) {
     if (colony.tiles[t] == citizenIdx) {
       colony.tiles[t] = -1;
@@ -1659,6 +1728,23 @@ bool Colony::clearSpecialty(Colonize::ColonyData &colony, int citizenIdx) {
   if (!canClearSpecialty(colony, citizenIdx))
     return false;
   colony.profession[citizenIdx] = 19;
+  if (colony.occupation[citizenIdx] == 18) {
+    for (int s = 0; s < 3; ++s) {
+      if (colony.schoolSlots[s].teacherIdx == citizenIdx) {
+        colony.schoolSlots[s].teacherIdx = 255;
+        colony.schoolSlots[s].studentIdx = 255;
+        colony.schoolSlots[s].turnsWorked = 0;
+        colony.schoolSlots[s].turnsRequired = 0;
+      }
+    }
+    if (canAssignToBuilding(colony, 17)) {
+      assignToBuilding(colony, citizenIdx, 17);
+    } else if (canAssignToBuilding(colony, 13)) {
+      assignToBuilding(colony, citizenIdx, 13);
+    } else {
+      assignToGrass(colony, citizenIdx);
+    }
+  }
   return true;
 }
 
@@ -1682,6 +1768,12 @@ Colony::getAvailableConstructionProjects(const Colonize::ColonyData &colony,
       continue;
 
     const auto &def = kBuildingDefs[bIdx];
+    // Town Hall is built automatically with every colony and has no upgrades
+    // (indices 10, 11 are unused cut content in MS-DOS Colonization);
+    // Capitol / Capitol Expansion (indices 30, 31) are also unused cut content.
+    if (def.family == BuildingFamily::TownHall ||
+        def.family == BuildingFamily::Capitol)
+      continue;
     if (def.requiresCoastal && !coastal)
       continue;
     if (def.requiresAdamSmith && !hasAdamSmith)
@@ -1878,13 +1970,16 @@ static void removeCitizenFromColonyInternal(Colonize::ColonyData &colony,
     auto slot = Colony::getSchoolSlot(colony, s);
     if (slot.teacherIdx == citizenIdx) {
       slot.teacherIdx = 255;
+      slot.studentIdx = 255;
       slot.turnsWorked = 0;
+      slot.turnsRequired = 0;
     } else if (slot.teacherIdx > citizenIdx && slot.teacherIdx != 255) {
       slot.teacherIdx--;
     }
     if (slot.studentIdx == citizenIdx) {
       slot.studentIdx = 255;
       slot.turnsWorked = 0;
+      slot.turnsRequired = 0;
     } else if (slot.studentIdx > citizenIdx && slot.studentIdx != 255) {
       slot.studentIdx--;
     }
@@ -2141,7 +2236,7 @@ bool Colony::canAddUnitToColony(const Colonize::ColonyData &colony, int unitIdx,
   if (unitIdx < 0 || unitIdx >= static_cast<int>(gameState.getUnits().size()))
     return false;
   const auto &u = gameState.getUnits()[unitIdx];
-  if (u.type == 0xFF)
+  if (u.type == 0xFF || UnitActionSystem::isREFUnit(gameState, u))
     return false;
   if (u.x != colony.x || u.y != colony.y)
     return false;
@@ -2175,6 +2270,10 @@ int Colony::addUnitToColony(Colonize::ColonyData &colony, GameState &gameState,
         (u->profession != 255 && u->profession != 0)
             ? u->profession
             : static_cast<uint8_t>(Colonize::Profession::JesuitMissionary);
+  } else if (u->profession ==
+             static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)) {
+    colony.profession[newIdx] =
+        static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
   } else {
     colony.profession[newIdx] = (u->profession != 255) ? u->profession : 19;
   }
@@ -2217,6 +2316,10 @@ bool Colony::disarmUnit(Colonize::ColonyData &colony, GameState &gameState,
     u->setPioneerTools(0);
   }
   u->type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+  if (u->profession ==
+      static_cast<uint8_t>(Colonize::Profession::VeteranDragoon)) {
+    u->profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
+  }
   u->order = 0;
   gameState.setActiveUnitIndex(unitIdx);
   return true;
@@ -2551,6 +2654,103 @@ int Colony::getSchoolCapacity(const Colonize::ColonyData &colony) {
   return std::clamp(Colony::getBuildingTier(colony.buildings.schoolhouse), 0, 3);
 }
 
+int Colony::getProfessionSchoolLevel(uint8_t profession,
+                                     const Colonize::GameData *gameData) {
+  if (gameData && !gameData->getProfessions().empty()) {
+    if (profession < gameData->getProfessions().size()) {
+      return gameData->getProfessions()[profession].studentLevel;
+    }
+    return 4; // Unknown / DOS Free Colonist 28 / 255 cannot teach
+  }
+  // Fallback matching NAMES.TXT @JOB when GameData is not loaded
+  switch (profession) {
+  case 0:  // Farmer
+  case 4:  // Fur Trapper
+  case 5:  // Lumberjack
+  case 6:  // Ore Miner
+  case 7:  // Silver Miner
+  case 8:  // Fisherman
+  case 13: // Carpenter
+  case 20: // Pioneer
+  case 22: // Scout
+    return 1;
+  case 1:  // Sugar Planter
+  case 2:  // Tobacco Planter
+  case 3:  // Cotton Planter
+  case 9:  // Distiller
+  case 10: // Tobacconist
+  case 11: // Weaver
+  case 12: // Fur Trader
+  case 14: // Blacksmith
+  case 15: // Gunsmith
+  case 21: // Soldier
+  case 23: // Dragoon
+    return 2;
+  case 16: // Preacher
+  case 17: // Statesman
+  case 24: // Missionary
+    return 3;
+  default: // 18 Teacher, 19/28/255 Colonist, 25 Servant, 26 Criminal, 27 Convert
+    return 4;
+  }
+}
+
+bool Colony::isEligibleStudent(uint8_t profession) {
+  // Petty Criminal (26), Indentured Servant (25), Free Colonist (19, 28, 255).
+  // Indian Converts (27) and specialists (0..17, 20..24) are NOT eligible students.
+  return profession == 26 || profession == 25 || profession == 19 ||
+         profession == 28 || profession == 255;
+}
+
+Colony::TeacherEligibility Colony::checkTeacherEligibility(
+    const Colonize::ColonyData &colony, uint8_t profession,
+    const Colonize::GameData *gameData, int excludeCitizenIdx) {
+  const int schoolTier = getSchoolCapacity(colony);
+  if (schoolTier <= 0)
+    return TeacherEligibility::NoSchoolhouse;
+
+  const int reqLevel = getProfessionSchoolLevel(profession, gameData);
+  if (reqLevel < 1 || reqLevel > 3)
+    return TeacherEligibility::NotASpecialist;
+
+  if (reqLevel == 2 && schoolTier < 2)
+    return TeacherEligibility::NeedCollege;
+
+  if (reqLevel == 3 && schoolTier < 3)
+    return TeacherEligibility::NeedUniversity;
+
+  int count = 0;
+  for (int i = 0; i < colony.population; ++i) {
+    if (i == excludeCitizenIdx)
+      continue;
+    if (colony.occupation[i] == 18) {
+      bool outdoor = false;
+      for (int t = 0; t < 8; ++t) {
+        if (colony.tiles[t] == i) {
+          outdoor = true;
+          break;
+        }
+      }
+      if (!outdoor)
+        count++;
+    }
+  }
+  if (count >= schoolTier)
+    return TeacherEligibility::SchoolFull;
+
+  return TeacherEligibility::Eligible;
+}
+
+bool Colony::canProfessionTeachInColony(const Colonize::ColonyData &colony,
+                                        uint8_t profession,
+                                        const Colonize::GameData *gameData) {
+  const int schoolTier = getSchoolCapacity(colony);
+  if (schoolTier <= 0)
+    return false;
+  const int reqLevel = getProfessionSchoolLevel(profession, gameData);
+  return reqLevel >= 1 && reqLevel <= 3 && schoolTier >= reqLevel;
+}
+
 Colony::SchoolSlot Colony::getSchoolSlot(const Colonize::ColonyData &colony,
                                          int slotIndex) {
   SchoolSlot s;
@@ -2580,146 +2780,316 @@ int Colony::getTurnsRequiredForEducation(uint8_t studentProfession,
     return 2;
   if (studentProfession == 25)
     return 2;
-  if (gameData && targetProfession < gameData->getProfessions().size()) {
-    int level = gameData->getProfessions()[targetProfession].studentLevel;
-    if (level == 1)
-      return 4;
-    if (level == 2)
-      return 6;
-    if (level == 3)
-      return 8;
-  }
+  const int level = getProfessionSchoolLevel(targetProfession, gameData);
+  if (level == 1)
+    return 4;
+  if (level == 2)
+    return 6;
+  if (level == 3)
+    return 8;
   return 4;
+}
+
+void Colony::autoAssignCitizen(Colonize::ColonyData &colony, int citizenIdx,
+                               const GameState &gameState,
+                               const Colonize::GameData *gameData) {
+  if (citizenIdx < 0 || citizenIdx >= colony.population)
+    return;
+  if (!gameData)
+    gameData = gameState.getGameData();
+
+  // Clear any prior tile reference for this citizen before evaluating
+  for (int t = 0; t < 8; ++t) {
+    if (colony.tiles[t] == citizenIdx) {
+      colony.tiles[t] = -1;
+    }
+  }
+  // Clear school slot if previously teaching
+  if (colony.occupation[citizenIdx] == 18) {
+    for (int s = 0; s < 3; ++s) {
+      if (colony.schoolSlots[s].teacherIdx == citizenIdx) {
+        colony.schoolSlots[s].teacherIdx = 255;
+        colony.schoolSlots[s].studentIdx = 255;
+        colony.schoolSlots[s].turnsWorked = 0;
+        colony.schoolSlots[s].turnsRequired = 0;
+      }
+    }
+  }
+
+  const uint8_t prof = colony.profession[citizenIdx];
+  const bool isHuman =
+      (colony.nation < 4 && gameState.getPlayers()[colony.nation].control == 0);
+
+  // 1. Evaluate current food balance excluding this citizen (MS-DOS 05d9:2960..29b9)
+  int grossFood = 0;
+  const auto centerYields = calculateCenterTileYield(colony, gameState, gameData);
+  for (const auto &cy : centerYields) {
+    if (cy.cargo == Colonize::CargoType::Food) {
+      grossFood += cy.count;
+    }
+  }
+  for (int t = 0; t < 8; ++t) {
+    const int worker = colony.tiles[t];
+    if (worker >= 0 && worker < colony.population && worker != citizenIdx) {
+      const auto wy = calculateWorkedTileYield(colony, t, gameState, gameData);
+      if (wy.cargo == Colonize::CargoType::Food) {
+        grossFood += wy.count;
+      }
+    }
+  }
+  const int foodNeeded = 2 * static_cast<int>(colony.population);
+  bool foodDeficit = (grossFood < foodNeeded);
+  if (!isHuman) {
+    const int storedFood = colony.stock[static_cast<int>(Colonize::CargoType::Food)];
+    const int cap = getWarehouseCapacity(colony);
+    if (storedFood > cap || storedFood > 16 * static_cast<int>(colony.population)) {
+      foodDeficit = false;
+    }
+  }
+
+  // 2. Human Carpenter shortcut (MS-DOS 05d9:29b9..29fa):
+  // If no food deficit, pop >= 3, a construction project is active, and no
+  // Carpenter is working yet, assign directly to the Carpenter's Shop (13).
+  if (!foodDeficit && isHuman && colony.population >= 3 &&
+      colony.buildingInProduction != 255 && canAssignToBuilding(colony, 13)) {
+    int carpenterCount = 0;
+    for (int i = 0; i < colony.population; ++i) {
+      if (i != citizenIdx && colony.occupation[i] == 13) {
+        bool outdoor = false;
+        for (int t = 0; t < 8; ++t) {
+          if (colony.tiles[t] == i) {
+            outdoor = true;
+            break;
+          }
+        }
+        if (!outdoor)
+          carpenterCount++;
+      }
+    }
+    if (carpenterCount == 0) {
+      assignToBuilding(colony, citizenIdx, 13, gameData);
+      return;
+    }
+  }
+
+  // Track active indoor workshop demand (workers needing raw cargo 1..6)
+  bool workshopActive[16]{};
+  int activeLumberProduced = 0;
+  for (int i = 0; i < colony.population; ++i) {
+    if (i == citizenIdx)
+      continue;
+    bool outdoor = false;
+    for (int t = 0; t < 8; ++t) {
+      if (colony.tiles[t] == i) {
+        outdoor = true;
+        if (colony.occupation[i] == 5) {
+          activeLumberProduced +=
+              calculateWorkedTileYield(colony, t, gameState, gameData).count;
+        }
+        break;
+      }
+    }
+    if (!outdoor) {
+      switch (colony.occupation[i]) {
+      case 9:
+        workshopActive[static_cast<int>(Colonize::CargoType::Sugar)] = true;
+        break;
+      case 10:
+        workshopActive[static_cast<int>(Colonize::CargoType::Tobacco)] = true;
+        break;
+      case 11:
+        workshopActive[static_cast<int>(Colonize::CargoType::Cotton)] = true;
+        break;
+      case 12:
+        workshopActive[static_cast<int>(Colonize::CargoType::Furs)] = true;
+        break;
+      case 13:
+        workshopActive[static_cast<int>(Colonize::CargoType::Lumber)] = true;
+        break;
+      case 14:
+        workshopActive[static_cast<int>(Colonize::CargoType::Ore)] = true;
+        break;
+      default:
+        break;
+      }
+    }
+  }
+
+  auto isTileBlockedByOtherEntity = [&](int tx, int ty) -> bool {
+    // Blocked by an Indian village
+    if (gameState.getTribeAt(tx, ty) != nullptr) {
+      return true;
+    }
+    // Blocked by another colony center or another colony's worked tile
+    for (const auto &other : gameState.getColonies()) {
+      if (other.x == colony.x && other.y == colony.y)
+        continue;
+      if (other.x == tx && other.y == ty)
+        return true;
+      for (int ot = 0; ot < 8; ++ot) {
+        if (other.tiles[ot] >= 0) {
+          int odx = 0, ody = 0;
+          getOffsetFromTileIndex(ot, odx, ody);
+          if (other.x + odx == tx && other.y + ody == ty) {
+            return true;
+          }
+        }
+      }
+    }
+    // Blocked by foreign land unit occupying tile
+    for (const auto &u : gameState.getUnits()) {
+      if (u.type == 0xFF || u.isInEuropeOrTransit())
+        continue;
+      if (u.x == tx && u.y == ty && u.owner != colony.nation) {
+        if (!gameData || !MovementSystem::isNavalUnit(*gameData, u.type)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  // 3. Evaluate all 8 surrounding tiles x 9 outdoor jobs (MS-DOS 05d9:2a03..2e0e)
+  int bestOffset = -1;
+  int bestJob = -1;
+  int bestScore = 0;
+
+  for (int t = 0; t < 8; ++t) {
+    if (colony.tiles[t] >= 0)
+      continue;
+    int dx = 0, dy = 0;
+    getOffsetFromTileIndex(t, dx, dy);
+    const int tx = colony.x + dx;
+    const int ty = colony.y + dy;
+    if (tx < 0 || tx >= gameState.getMapWidth() || ty < 0 ||
+        ty >= gameState.getMapHeight())
+      continue;
+
+    if (isTileBlockedByOtherEntity(tx, ty))
+      continue;
+
+    const int indianTribe =
+        NativeSystem::getIndianLandClaimTribe(gameState, colony, tx, ty);
+    if (isHuman && indianTribe >= 0)
+      continue;
+
+    const uint8_t l0 = gameState.getTile(0, tx, ty).full;
+    const bool isWater = Colonize::isWaterTile(l0);
+    const bool isMountain = (l0 & 0xA0) == 0xA0;
+    const bool isHill =
+        !isWater && !isMountain && ((l0 & 0x20) != 0) && ((l0 & 0x80) == 0);
+    const uint8_t forestBits = l0 & 0x18;
+    const bool isForest = !isWater && !isMountain && !isHill &&
+                          (forestBits == 0x08 || forestBits == 0x10);
+
+    if (isWater && colony.buildings.docks == 0 && prof != 8)
+      continue;
+
+    for (uint8_t job = 0; job <= 8; ++job) {
+      if (isWater && job != 8)
+        continue;
+      if (!isWater && job == 8)
+        continue;
+
+      const TileYield y = calculatePotentialWorkedTileYield(
+          colony, t, job, prof, gameState, gameData);
+      if (y.count <= 0)
+        continue;
+
+      int score = y.count * 8;
+      // Cardinal tiles (0..3, dist 1) slightly preferred over diagonals (4..7, dist 2)
+      score += (t < 4) ? 6 : 5;
+
+      // Matching outdoor specialist 2x bonus for human players (05d9:2a4a..2a58)
+      if (isHuman && prof == job) {
+        score *= 2;
+      }
+
+      if (foodDeficit) {
+        if (job == 0 || job == 8) {
+          if (job == 8) {
+            score += 8;
+          }
+          score <<= 5;
+          if (isForest &&
+              colony.stock[static_cast<int>(Colonize::CargoType::Lumber)] <= 10 &&
+              activeLumberProduced == 0) {
+            score = std::max(1, score - 24);
+          }
+        }
+        if (indianTribe >= 0) {
+          score /= 2;
+        }
+      } else {
+        const int cargoIdx = static_cast<int>(getCargoForJob(job));
+        int weight = 1;
+        if (job == 0 || job == 8) {
+          weight = 1;
+        } else {
+          int price = 5;
+          if (colony.nation < 4) {
+            price = static_cast<int>(gameState.getEuroPrice(
+                static_cast<Colonize::Nation>(colony.nation),
+                static_cast<Colonize::CargoType>(cargoIdx)));
+          }
+          weight = 1 + price;
+          if (cargoIdx >= 0 && cargoIdx < 16 && workshopActive[cargoIdx]) {
+            weight += 1;
+            score *= 2;
+          } else if (job == 5 &&
+                     colony.stock[static_cast<int>(Colonize::CargoType::Lumber)] +
+                             activeLumberProduced >=
+                         2) {
+            weight = std::max(1, weight - 1);
+          }
+        }
+        if (indianTribe >= 0) {
+          weight = std::max(1, weight / 2);
+        }
+        score *= weight;
+        if (job != 5 && isForest &&
+            colony.stock[static_cast<int>(Colonize::CargoType::Lumber)] <= 10 &&
+            activeLumberProduced == 0) {
+          score = std::max(1, score - 10);
+        }
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestOffset = t;
+        bestJob = static_cast<int>(job);
+      }
+    }
+  }
+
+  if (bestOffset >= 0 && bestJob >= 0) {
+    colony.tiles[bestOffset] = static_cast<int8_t>(citizenIdx);
+    colony.occupation[citizenIdx] = static_cast<uint8_t>(bestJob);
+    return;
+  }
+
+  // 4. Fallback when no outdoor tile is workable (MS-DOS 05d9:2e74 -> 05d9:2ec6):
+  // Prefer Carpenter's Shop (13), then Town Hall (17), then any open workshop.
+  if (canAssignToBuilding(colony, 13)) {
+    assignToBuilding(colony, citizenIdx, 13, gameData);
+  } else if (canAssignToBuilding(colony, 17)) {
+    assignToBuilding(colony, citizenIdx, 17, gameData);
+  } else {
+    static const uint8_t kFallbackBuildings[] = {14, 11, 10, 9, 12, 15, 16};
+    for (uint8_t occ : kFallbackBuildings) {
+      if (canAssignToBuilding(colony, occ)) {
+        assignToBuilding(colony, citizenIdx, occ, gameData);
+        return;
+      }
+    }
+    assignToGrass(colony, citizenIdx);
+  }
 }
 
 void Colony::autoAssignFoundingCitizen(Colonize::ColonyData &colony,
                                        const GameState &gameState,
                                        const Colonize::GameData *gameData) {
-  if (colony.population < 1)
-    return;
-  uint8_t prof = colony.profession[0];
-
-  // 1. Indoor specialty checks
-  if (prof == 17 && colony.buildings.townHall > 0) {
-    assignToBuilding(colony, 0, 17);
-    return;
-  }
-  if (prof == 13 && colony.buildings.carpentersShop > 0) {
-    assignToBuilding(colony, 0, 13);
-    return;
-  }
-  if (prof == 14 && colony.buildings.blacksmithsHouse > 0) {
-    assignToBuilding(colony, 0, 14);
-    return;
-  }
-  if (prof == 11 && colony.buildings.weaversHouse > 0) {
-    assignToBuilding(colony, 0, 11);
-    return;
-  }
-  if (prof == 10 && colony.buildings.tobacconistsHouse > 0) {
-    assignToBuilding(colony, 0, 10);
-    return;
-  }
-  if (prof == 9 && colony.buildings.rumDistillersHouse > 0) {
-    assignToBuilding(colony, 0, 9);
-    return;
-  }
-  if (prof == 12 && colony.buildings.furTradersHouse > 0) {
-    assignToBuilding(colony, 0, 12);
-    return;
-  }
-  if (prof == 15 && colony.buildings.armory > 0) {
-    assignToBuilding(colony, 0, 15);
-    return;
-  }
-  if (prof == 16 && colony.buildings.church > 0) {
-    assignToBuilding(colony, 0, 16);
-    return;
-  }
-
-  // 2. Outdoor tiles evaluation
-  int bestOffset = -1;
-  int bestScore = -1;
-
-  for (int t = 0; t < 8; ++t) {
-    if (!canAssignToTile(colony, t, 0, gameState, gameData))
-      continue;
-
-    colony.tiles[t] = 0;
-    int dx = 0, dy = 0;
-    getOffsetFromTileIndex(t, dx, dy);
-    int tx = colony.x + dx;
-    int ty = colony.y + dy;
-    const uint8_t l0 = gameState.getTile(0, tx, ty).full;
-    const uint8_t forestBits = l0 & 0x18;
-    const bool isWater = Colonize::isWaterTile(l0);
-    const bool isMountain = (l0 & 0xA0) == 0xA0;
-    const bool isForest = (forestBits == 0x08 || forestBits == 0x10);
-    const int baseType = (l0 & 0x07);
-
-    uint8_t tempJob = 0;
-    if (isWater)
-      tempJob = 8;
-    else if (isMountain)
-      tempJob = (prof == 7) ? 7 : 6;
-    else if (isForest)
-      tempJob = (prof == 4) ? 4 : 5;
-    else {
-      if (prof <= 3)
-        tempJob = prof;
-      else {
-        if (baseType == 3)
-          tempJob = 3;
-        else if (baseType == 4)
-          tempJob = 2;
-        else if (baseType == 5)
-          tempJob = 1;
-        else
-          tempJob = 0;
-      }
-    }
-    colony.occupation[0] = tempJob;
-
-    TileYield y = calculateWorkedTileYield(colony, t, gameState, gameData);
-    colony.tiles[t] = -1;
-
-    int score = 0;
-    if (prof <= 8) {
-      Colonize::CargoType desired = getCargoForJob(prof);
-      if (y.cargo == desired) {
-        score = y.count * 10;
-      } else if (y.cargo == Colonize::CargoType::Food) {
-        score = y.count * 2;
-      } else {
-        score = y.count;
-      }
-    } else {
-      if (y.cargo == Colonize::CargoType::Food) {
-        score = y.count * 5;
-      } else {
-        score = y.count;
-      }
-    }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestOffset = t;
-    }
-  }
-
-  if (bestOffset >= 0) {
-    assignToTile(colony, bestOffset, 0, gameState, gameData);
-    return;
-  }
-
-  // Fallback: assign to Town Hall or Carpenters Shop
-  if (canAssignToBuilding(colony, 17)) {
-    assignToBuilding(colony, 0, 17);
-  } else if (canAssignToBuilding(colony, 13)) {
-    assignToBuilding(colony, 0, 13);
-  } else {
-    assignToGrass(colony, 0);
-  }
+  autoAssignCitizen(colony, 0, gameState, gameData);
 }
 
 bool Colony::canRemoveColonistToBarrier(const Colonize::ColonyData &colony,
@@ -2746,42 +3116,97 @@ bool Colony::removeColonistToMap(Colonize::ColonyData &colony,
 }
 
 bool Colony::abandonColony(int colonyIndex, GameState &gameState,
-                           int citizenIdx) {
+                           int citizenIdx, Colonize::UnitType unitType,
+                           int pioneerTools) {
   if (colonyIndex < 0 ||
       colonyIndex >= static_cast<int>(gameState.getColonies().size())) {
     return false;
   }
   const auto &col = gameState.getColonies()[colonyIndex];
-  if ((col.buildings.stockade > 0 && !gameState.isAbandonFortifiedColonyAllowed()) ||
+  if (col.population != 1 || citizenIdx < 0 || citizenIdx >= col.population) {
+    return false;
+  }
+  if (!canRemoveColonistToBarrier(col,
+                                  gameState.isAbandonFortifiedColonyAllowed()) ||
       !gameState.canCreateUnit()) {
+    return false;
+  }
+
+  int toolsUsed = 0;
+  switch (unitType) {
+  case Colonize::UnitType::Colonist:
+    break;
+  case Colonize::UnitType::Pioneer: {
+    const int stockTools =
+        col.stock[static_cast<int>(Colonize::CargoType::Tools)];
+    const int requestedTools = (pioneerTools > 0) ? pioneerTools : 100;
+    toolsUsed = std::min(requestedTools, stockTools);
+    toolsUsed = std::min(100, (toolsUsed / 20) * 20);
+    if (toolsUsed < 20) {
+      return false;
+    }
+    break;
+  }
+  case Colonize::UnitType::Soldier:
+    if (col.stock[static_cast<int>(Colonize::CargoType::Muskets)] < 50) {
+      return false;
+    }
+    break;
+  case Colonize::UnitType::Scout:
+    if (col.stock[static_cast<int>(Colonize::CargoType::Horses)] < 50) {
+      return false;
+    }
+    break;
+  case Colonize::UnitType::Dragoon:
+    if (col.stock[static_cast<int>(Colonize::CargoType::Muskets)] < 50 ||
+        col.stock[static_cast<int>(Colonize::CargoType::Horses)] < 50) {
+      return false;
+    }
+    break;
+  case Colonize::UnitType::Missionary:
+    if (col.buildings.church < 1 ||
+        col.profession[citizenIdx] ==
+            static_cast<uint8_t>(Colonize::Profession::IndianConvert)) {
+      return false;
+    }
+    break;
+  default:
     return false;
   }
 
   const uint16_t colX = col.x;
   const uint16_t colY = col.y;
   const uint8_t colNation = col.nation;
+  const uint8_t citizenProfession = col.profession[citizenIdx];
 
-  // Spawn colonist unit
+  // Spawn unit on the colony tile with original owner and specialty
   Colonize::UnitData unit{};
   unit.setMapPosition(colX, colY);
-  unit.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+  unit.type = static_cast<uint8_t>(unitType);
   unit.owner = colNation;
   unit.moves = 0;
   unit.order = 0;
-  unit.profession = (citizenIdx >= 0 && citizenIdx < col.population)
-                        ? col.profession[citizenIdx]
-                        : col.profession[0];
+  unit.profession = citizenProfession;
   unit.transportChain.nextUnitIdx = -1;
   unit.transportChain.prevUnitIdx = -1;
-  int newUnitIdx = gameState.addUnit(unit);
-  gameState.setActiveUnitIndex(newUnitIdx);
+  if (unitType == Colonize::UnitType::Pioneer) {
+    unit.setPioneerTools(static_cast<uint8_t>(toolsUsed));
+    unit.cargoHold[2] = 0xFF;
+  }
+  const int newUnitIdx = gameState.addUnit(unit);
+  if (newUnitIdx < 0) {
+    return false;
+  }
+  if (static_cast<int>(colNation) == gameState.getHumanPlayerIndex()) {
+    gameState.setActiveUnitIndex(newUnitIdx);
+  }
 
-  // Assign tile ownership on layer 2 to the spawned colonist's nation
+  // Assign tile ownership on layer 2 to the spawned unit's nation
   auto t2 = gameState.getTile(2, colX, colY);
   t2.full = static_cast<uint8_t>(((colNation & 0x0Fu) << 4) | (t2.full & 0x0Fu));
   gameState.setTile(2, colX, colY, t2);
 
-  // Remove colony
+  // Remove colony (also updates trade routes and Layer 1 settlement bit)
   gameState.removeColony(colonyIndex);
   return true;
 }

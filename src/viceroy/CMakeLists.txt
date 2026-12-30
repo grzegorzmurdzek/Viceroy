@@ -103,6 +103,7 @@ add_library(viceroy_lib STATIC
     src/screens/ClosingCelebrationScreen.cpp
     src/screens/DeclarationSignatureScreen.cpp
     src/screens/KingAudienceScreen.cpp
+    src/screens/KingThroneScreen.cpp
     src/screens/ColonyScreen.cpp
     src/screens/EditTradeRouteScreen.cpp
     src/models/Colony.cpp

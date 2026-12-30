@@ -283,6 +283,90 @@ MapData Map::toSaveGameMapData() const {
         std::memcpy(mapData.layer[0].data(), tiles_.data(), copyCount);
     }
 
+    // Normalize Layer 0 terrain features to match MS-DOS VICEROY.EXE scenario loading
+    // (e.g., AMER2.MP -> COLONY01.SAV): polar Arctic borders, east/west Sea Lanes,
+    // stripping forest bits from Hills/Mountains, and normalizing HeavyForest -> LightForest.
+    constexpr uint8_t kArctic = TerrainFeature::Sea | 0x00;  // 0x18
+    constexpr uint8_t kSeaLane = TerrainFeature::Sea | 0x02; // 0x1A
+    if (h >= 3 && w >= 4) {
+        for (int y = 1; y <= h - 2; ++y) {
+            const size_t rowBase = static_cast<size_t>(y) * static_cast<size_t>(w);
+            mapData.layer[0][rowBase + 0].full = kSeaLane;
+            mapData.layer[0][rowBase + 1].full = kSeaLane;
+            mapData.layer[0][rowBase + static_cast<size_t>(w - 2)].full = kSeaLane;
+            mapData.layer[0][rowBase + static_cast<size_t>(w - 1)].full = kSeaLane;
+        }
+    }
+    for (int x = 0; x < w; ++x) {
+        mapData.layer[0][static_cast<size_t>(x)].full = kArctic;
+        mapData.layer[0][static_cast<size_t>(h - 1) * static_cast<size_t>(w) + static_cast<size_t>(x)].full = kArctic;
+    }
+    for (auto& tile : mapData.layer[0]) {
+        uint8_t& t = tile.full;
+        if ((t & TerrainFeature::Sea) == TerrainFeature::Sea) {
+            continue;
+        }
+        if ((t & TerrainFeature::Hills) != 0) {
+            t = static_cast<uint8_t>((t & 0xE0u) | (t & 0x07u));
+        } else if ((t & TerrainFeature::ForestMask) == TerrainFeature::HeavyForest) {
+            t = static_cast<uint8_t>((t & 0xE7u) | TerrainFeature::LightForest);
+        }
+    }
+
+    // Populate Layer 1 flags matching MS-DOS scenario initialization:
+    // Pacific Ocean (0x20) on western water tiles and open-ocean fishery suppression (0x04).
+    if (w >= 3 && h >= 3) {
+        const int pacificMaxX = std::max(1, w - 4);
+        for (int y = 1; y <= h - 2; ++y) {
+            bool rowHasLand = false;
+            for (int x = 0; x < w; ++x) {
+                if (!isWaterTile(mapData.layer[0][static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)].full)) {
+                    rowHasLand = true;
+                    break;
+                }
+            }
+            const int rowLimit = rowHasLand ? pacificMaxX : (w / 2);
+            for (int x = 0; x < rowLimit; ++x) {
+                const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                const uint8_t t = mapData.layer[0][idx].full;
+                if (!isWaterTile(t) || (x >= w / 2 && (t & 0x1Fu) == kSeaLane)) {
+                    break;
+                }
+                mapData.layer[1][idx].full |= 0x20u;
+            }
+        }
+    }
+
+    static constexpr int kDx20[20] = {
+        0, 1, 0, -1, -1, 1, 1, -1, 0, 2, 0, -2, -1, 1, -1, 1, -2, -2, 2, 2
+    };
+    static constexpr int kDy20[20] = {
+        -1, 0, 1, 0, -1, -1, 1, 1, -2, 0, 2, 0, -2, -2, 2, 2, -1, 1, -1, 1
+    };
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            const size_t idx = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if (!isWaterTile(mapData.layer[0][idx].full)) {
+                continue;
+            }
+            bool nearLand = false;
+            for (int k = 0; k < 20; ++k) {
+                const int nx = x + kDx20[k];
+                const int ny = y + kDy20[k];
+                if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
+                    const uint8_t nt = mapData.layer[0][static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx)].full;
+                    if ((nt & TerrainFeature::Sea) != TerrainFeature::Sea) {
+                        nearLand = true;
+                        break;
+                    }
+                }
+            }
+            if (!nearLand) {
+                mapData.layer[1][idx].full |= 0x04u;
+            }
+        }
+    }
+
     // Preserve contiguous continent/ocean body IDs in Layer 2 low nibble
     // while keeping high nibble = 0xF (unowned) rather than 0x0 (England).
     const size_t bodyCount = std::min(contiguousBody_.size(), mapData.layer[2].size());

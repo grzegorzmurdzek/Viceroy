@@ -100,6 +100,7 @@ public:
     // Colony Rendering & Metadata
     // ========================================================================
     static int getColonySpriteIndex(uint8_t stockadeLevel);
+    static uint8_t getColonyPopulationColorIndex(const Colonize::ColonyData& colony, int solPct);
 
     /**
      * Render a colony:

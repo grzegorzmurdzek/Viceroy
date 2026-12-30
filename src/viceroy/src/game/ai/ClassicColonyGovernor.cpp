@@ -130,6 +130,8 @@ void ClassicColonyGovernor::reassignCitizens(
                                (slot.teacherIdx < pop) &&
                                (slot.studentIdx < pop) &&
                                (slot.teacherIdx != slot.studentIdx) &&
+                               Colony::canProfessionTeachInColony(*colony, colony->profession[slot.teacherIdx], &ctx.gameData) &&
+                               Colony::isEligibleStudent(colony->profession[slot.studentIdx]) &&
                                !assigned[slot.teacherIdx] &&
                                !assigned[slot.studentIdx];
         if (validPair) {
@@ -358,9 +360,6 @@ int ClassicColonyGovernor::selectNextBuildingProject(
     priorityOrder.push_back(18); // Custom House
     priorityOrder.push_back(19); // Printing Press
     priorityOrder.push_back(12); // Schoolhouse
-    priorityOrder.push_back(9);  // Town Hall
-    priorityOrder.push_back(10); // Town Hall upgrade
-    priorityOrder.push_back(11);
     priorityOrder.push_back(4);  // Magazine
     priorityOrder.push_back(2);  // Fortress
     priorityOrder.push_back(7);  // Drydock
@@ -381,8 +380,6 @@ int ClassicColonyGovernor::selectNextBuildingProject(
     priorityOrder.push_back(29); // Rum Factory
     priorityOrder.push_back(34); // Fur Factory
     priorityOrder.push_back(14); // University
-    priorityOrder.push_back(30); // Capitol
-    priorityOrder.push_back(31); // Capitol Expansion
     if (countContinentWagons(ctx.state, ctx.blackboard, nation, continentId) == 0 && !isCoastal) {
         priorityOrder.push_back(42); // Wagon Train
     }

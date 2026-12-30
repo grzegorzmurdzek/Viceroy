@@ -99,7 +99,7 @@ Mix_Chunk* convertEffect(const std::vector<uint8_t>& pcm, uint32_t rate,
 Colonize::MusicId SoundManager::menuMusic() {
     const char* source = std::getenv("VICEROY_MUSIC");
     return source && std::string(source) == "amiga" ? Colonize::MusicId::BonnyMorn
-                                                    : Colonize::MusicId::Tenochtitlan;
+                                                    : Colonize::MusicId::Natives;
 }
 
 void SoundManager::modHook(void* self, Uint8* stream, int len) {

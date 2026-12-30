@@ -1,5 +1,6 @@
 #include "colonize/GameData.h"
 #include "game/CombatSystem.h"
+#include "models/Colony.h"
 #include "game/GameState.h"
 #include "game/MovementSystem.h"
 #include "game/TurnSystem.h"
@@ -208,6 +209,78 @@ void testUnitLossCascadeHierarchy() {
   assert(resultVetDragoon.attackerLoss == CombatLossType::Demoted);
   assert(state.getUnit(vetDragoonIdx)->type ==
          static_cast<uint8_t>(Colonize::UnitType::Soldier));
+  assert(state.getUnit(vetDragoonIdx)->profession ==
+         static_cast<uint8_t>(Colonize::Profession::VeteranSoldier));
+  assert(CombatSystem::isVeteran(*state.getUnit(vetDragoonIdx)));
+
+  // 2b. Veteran Soldier defeated -> loses muskets, becomes unarmed Veteran Soldier
+  //     (UnitType::Colonist retaining Profession::VeteranSoldier, no +50% combat bonus while unarmed)
+  CombatOdds oddsVetSoldier = CombatSystem::calculateCombatOdds(
+      state, gameData, vetDragoonIdx, enemyIdx);
+  CombatResult resultVetSoldier =
+      CombatSystem::resolveCombat(state, gameData, oddsVetSoldier, false);
+  assert(resultVetSoldier.attackerLoss == CombatLossType::Demoted);
+  assert(state.getUnit(vetDragoonIdx)->type ==
+         static_cast<uint8_t>(Colonize::UnitType::Colonist));
+  assert(state.getUnit(vetDragoonIdx)->profession ==
+         static_cast<uint8_t>(Colonize::Profession::VeteranSoldier));
+  assert(!CombatSystem::isVeteran(*state.getUnit(vetDragoonIdx)));
+  CombatOdds oddsUnarmedVet = CombatSystem::calculateCombatOdds(
+      state, gameData, enemyIdx, vetDragoonIdx);
+  for (const auto &mod : oddsUnarmedVet.defenseModifiers) {
+    assert(mod.label != "Veteran");
+  }
+  // 2c. Unarmed Veteran Soldier defeated again -> Captured
+  CombatResult resultUnarmedVet =
+      CombatSystem::resolveCombat(state, gameData, oddsUnarmedVet, true);
+  assert(resultUnarmedVet.defenderLoss == CombatLossType::Captured);
+
+  // 2d. Continental Cavalry -> Continental Army -> Unarmed Veteran Soldier (VICEROY.EXE:0x5b2cd..0x5b38d)
+  Colonize::UnitData contCav{};
+  contCav.type = static_cast<uint8_t>(Colonize::UnitType::ContinentalCavalry);
+  contCav.profession =
+      static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
+  contCav.owner = 0;
+  contCav.x = 10;
+  contCav.y = 10;
+  const int contCavIdx = state.addUnit(contCav);
+  CombatOdds oddsContCav = CombatSystem::calculateCombatOdds(
+      state, gameData, contCavIdx, enemyIdx);
+  CombatResult resContCav =
+      CombatSystem::resolveCombat(state, gameData, oddsContCav, false);
+  assert(resContCav.attackerLoss == CombatLossType::Demoted);
+  assert(state.getUnit(contCavIdx)->type ==
+         static_cast<uint8_t>(Colonize::UnitType::ContinentalArmy));
+
+  CombatOdds oddsContArmy = CombatSystem::calculateCombatOdds(
+      state, gameData, contCavIdx, enemyIdx);
+  CombatResult resContArmy =
+      CombatSystem::resolveCombat(state, gameData, oddsContArmy, false);
+  assert(resContArmy.attackerLoss == CombatLossType::Demoted);
+  assert(state.getUnit(contCavIdx)->type ==
+         static_cast<uint8_t>(Colonize::UnitType::Colonist));
+  assert(state.getUnit(contCavIdx)->profession ==
+         static_cast<uint8_t>(Colonize::Profession::VeteranSoldier));
+  assert(!CombatSystem::isVeteran(*state.getUnit(contCavIdx)));
+
+  // 2e. Armed Jesuit Missionary defeated -> reverts to Missionary (VICEROY.EXE:0x5b306..0x5b318)
+  Colonize::UnitData jesuitSoldier{};
+  jesuitSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  jesuitSoldier.profession =
+      static_cast<uint8_t>(Colonize::Profession::JesuitMissionary);
+  jesuitSoldier.owner = 0;
+  jesuitSoldier.x = 10;
+  jesuitSoldier.y = 10;
+  const int jesuitSoldierIdx = state.addUnit(jesuitSoldier);
+  CombatOdds oddsJesuit = CombatSystem::calculateCombatOdds(
+      state, gameData, jesuitSoldierIdx, enemyIdx);
+  CombatResult resJesuit =
+      CombatSystem::resolveCombat(state, gameData, oddsJesuit, false);
+  assert(resJesuit.attackerLoss == CombatLossType::Demoted);
+  assert(state.getUnit(jesuitSoldierIdx)->type ==
+         static_cast<uint8_t>(Colonize::UnitType::Missionary));
+  assert(state.getUnit(jesuitSoldierIdx)->profession ==
+         static_cast<uint8_t>(Colonize::Profession::JesuitMissionary));
 
   // 3. Soldier defeated -> loses muskets, becomes unarmed colonist
   Colonize::UnitData soldier{};
@@ -845,35 +918,112 @@ void testPrivateerCommerceRaiding() {
 }
 
 // ============================================================================
-// Story 6.5: Mercenary Combined Arms Packages
+// Story 6.5: Mercenary Combined Arms Packages (MS-DOS Coastal Colony Delivery)
 // ============================================================================
 void testMercenaryOffers() {
   GameState state;
   setupNations(state);
   Colonize::GameData gameData = loadTestData();
 
+  // Helper to configure ocean on the right side of x=20 and land on x<=20
+  auto setupCoast = [&](int landX, int landY) {
+    for (int y = landY - 2; y <= landY + 2; ++y) {
+      for (int x = landX - 2; x <= landX + 3; ++x) {
+        Colonize::MapTile tile{};
+        tile.full = (x > landX) ? 25 : 2; // Ocean vs Plains
+        state.setTile(0, x, y, tile);
+      }
+    }
+  };
+  setupCoast(20, 20);
+  setupCoast(20, 30);
+
+  // Player with 6000 gold but NO coastal colony -> NOT eligible, gold untouched
+  state.setGold(Colonize::Nation::English, 6000);
+  assert(!CombatSystem::isEligibleForMercenaries(state, 0));
+
+  // Add a large FOREIGN (French) coastal colony at (20, 30) -> still NOT eligible for English!
+  Colonize::ColonyData frenchCol{};
+  std::strncpy(frenchCol.name, "Quebec", sizeof(frenchCol.name) - 1);
+  frenchCol.x = 20;
+  frenchCol.y = 30;
+  frenchCol.nation = 1; // French
+  frenchCol.population = 12;
+  frenchCol.statusFlags = Colony::kColonyFlagCoastalPort;
+  state.addColony(frenchCol);
+
+  assert(!CombatSystem::isEligibleForMercenaries(state, 0));
+  MercenaryPackage noColonyPkg = CombatSystem::getMercenaryOffer(state, 0, &gameData);
+  assert(!CombatSystem::executeMercenaryPurchase(state, gameData, 0, noColonyPkg));
+  assert(state.getGold(Colonize::Nation::English) == 6000); // Treasury NOT debited!
+
+  // Add a player-owned (English) coastal colony at (20, 20)
+  Colonize::ColonyData engCol{};
+  std::strncpy(engCol.name, "Jamestown", sizeof(engCol.name) - 1);
+  engCol.x = 20;
+  engCol.y = 20;
+  engCol.nation = 0; // English
+  engCol.population = 4;
+  engCol.statusFlags = Colony::kColonyFlagCoastalPort;
+  state.addColony(engCol);
+
   // Player with 1000 gold -> Not eligible (< 5000)
   state.setGold(Colonize::Nation::English, 1000);
   assert(!CombatSystem::isEligibleForMercenaries(state, 0));
 
-  // Player with 6000 gold -> Mercenary offer eligible
+  // Player with 6000 gold + Peace Treaty with France -> France offers mercenaries
   state.setGold(Colonize::Nation::English, 6000);
+  CombatSystem::setPeaceTreaty(state, 1, 0, true);
   assert(CombatSystem::isEligibleForMercenaries(state, 0));
 
   // Generate package
-  MercenaryPackage pkg = CombatSystem::getMercenaryOffer(state, 0);
+  MercenaryPackage pkg = CombatSystem::getMercenaryOffer(state, 0, &gameData);
   assert(pkg.goldCost > 0 && pkg.goldCost <= 6000);
+  assert(pkg.offeringNation == 1); // French King offers
   assert(pkg.veteranSoldiers > 0 || pkg.veteranDragoons > 0 ||
          pkg.artillery > 0);
 
-  // Accept package
+  // Accept package -> must deliver to English colony Jamestown (20, 20), NOT French Quebec (20, 30)
   const int preUnitsCount = static_cast<int>(state.getUnits().size());
-  bool accepted =
-      CombatSystem::executeMercenaryPurchase(state, gameData, 0, pkg);
+  MercenaryDeliveryResult delivery;
+  bool accepted = CombatSystem::executeMercenaryPurchase(
+      state, gameData, 0, pkg, &delivery);
   assert(accepted);
   assert(state.getGold(Colonize::Nation::English) ==
          6000 - static_cast<uint32_t>(pkg.goldCost));
-  assert(static_cast<int>(state.getUnits().size()) > preUnitsCount);
+  assert(delivery.target.colonyName == "Jamestown");
+  assert(delivery.target.colonyX == 20 && delivery.target.colonyY == 20);
+  assert(MovementSystem::isWaterTile(state, delivery.target.shipX, delivery.target.shipY));
+  assert(delivery.target.departX >= 0 && delivery.target.departY >= 0);
+  assert(MovementSystem::isWaterTile(state, delivery.target.departX, delivery.target.departY));
+  assert(static_cast<int>(delivery.spawnedUnitIndices.size()) == pkg.totalUnitCount());
+  assert(static_cast<int>(state.getUnits().size()) == preUnitsCount + pkg.totalUnitCount());
+
+  // Every delivered mercenary must belong to the player (English=0) and stand on Jamestown (20, 20)
+  for (int uIdx : delivery.spawnedUnitIndices) {
+    const auto* u = state.getUnit(uIdx);
+    assert(u != nullptr);
+    assert(u->owner == 0); // Player's nation, NOT offering French nation (1)!
+    assert(!u->isInEuropeOrTransit());
+    assert(u->x == 20 && u->y == 20);
+    assert(u->order == UnitActionSystem::kOrderNone);
+    assert(u->moves == 0);
+    assert(u->profession == static_cast<uint8_t>(Colonize::Profession::VeteranSoldier));
+  }
+
+  // Withdrawn / kingRefNation slots must never be picked as the offering nation
+  // (neither pre-revolution nor during Revolution).
+  state.setPlayerControl(1, Colonize::PlayerControl::Withdrawn);
+  state.getHeader().kingRefNation = 1;
+  state.getNation(1).euroRelation[0] |= Colonize::kEuroRelPeaceTreaty;
+  MercenaryPackage preRevSkipWithdrawn = CombatSystem::getMercenaryOffer(state, 0, &gameData);
+  assert(preRevSkipWithdrawn.offeringNation != 1);
+
+  state.setRevolution(true);
+  state.getHeader().secondaryForeignNation = 1; // Points at withdrawn REF slot
+  MercenaryPackage revSkipWithdrawn = CombatSystem::getMercenaryOffer(state, 0, &gameData);
+  assert(revSkipWithdrawn.offeringNation != 0);
+  assert(revSkipWithdrawn.offeringNation != 1);
 
   std::cout << "[PASS] testMercenaryOffers\n";
 }
@@ -1241,7 +1391,24 @@ void testTurnSystemMercenaryOffer() {
   setupNations(state);
   Colonize::GameData gameData = loadTestData();
 
+  // Provide an eligible English coastal colony at (20, 20) adjacent to ocean at (21, 20)
+  Colonize::MapTile landTile{};
+  landTile.full = 2; // Plains
+  state.setTile(0, 20, 20, landTile);
+  Colonize::MapTile oceanTile{};
+  oceanTile.full = 25; // Ocean
+  state.setTile(0, 21, 20, oceanTile);
+  Colonize::ColonyData engCol{};
+  std::strncpy(engCol.name, "Jamestown", sizeof(engCol.name) - 1);
+  engCol.x = 20;
+  engCol.y = 20;
+  engCol.nation = 0;
+  engCol.population = 3;
+  engCol.statusFlags = Colony::kColonyFlagCoastalPort;
+  state.addColony(engCol);
+
   state.setGold(Colonize::Nation::English, 6000);
+  CombatSystem::setPeaceTreaty(state, 1, 0, true);
   state.getHeader().turn = 9; // will advance to turn 10 (10 % 20 == 10)
   TurnExecutionResult res = TurnSystem::advanceTurn(state, gameData);
 
@@ -1251,9 +1418,10 @@ void testTurnSystemMercenaryOffer() {
       foundMercAlert = true;
       assert(a.dialogName == "MERCENARIES");
       assert(a.placeholderNumber0 == 3500);
-      assert(!a.placeholderString0.empty());
+      assert(a.placeholderString0 == "France");
       assert(!a.placeholderString1.empty());
-      assert(!a.placeholderString2.empty());
+      assert(a.placeholderString2 == "French");
+      assert(a.mercenaryPackage.offeringNation == 1);
       break;
     }
   }
@@ -1842,6 +2010,666 @@ void testNavalLossRemovesEmbarkedPassengers() {
   std::cout << "[PASS] testNavalLossRemovesEmbarkedPassengers\n";
 }
 
+void testIndianCapitalDestructionResetsAgitation() {
+  Colonize::GameData gd;
+  GameState state;
+  state.setGameData(&gd);
+
+  // Tribe 1 (Aztec, raw nation 5): high aggression & village alarm toward Spain (nation 2)
+  state.getIndianRelations(1)->aggr[2].aggr = 100;
+  state.getIndianRelations(1)->aggr[0].aggr = 60;
+  // Tribe 4 (Cherokee, raw nation 8): unrelated tribe with high aggression toward Spain
+  state.getIndianRelations(4)->aggr[2].aggr = 90;
+
+  // Non-capital Aztec village (pop 1 so next hit destroys it)
+  Colonize::TribeData aztecSub{};
+  aztecSub.x = 12;
+  aztecSub.y = 10;
+  aztecSub.nation = 5;
+  aztecSub.population = 1;
+  aztecSub.state.capital = 0;
+  aztecSub.setAlarm(2, 80);
+  aztecSub.setAlarm(0, 45);
+  state.getTribes().push_back(aztecSub);
+
+  // Capital Aztec village (pop 1 so next hit destroys it)
+  Colonize::TribeData aztecCap{};
+  aztecCap.x = 14;
+  aztecCap.y = 10;
+  aztecCap.nation = 5;
+  aztecCap.population = 1;
+  aztecCap.state.capital = 1;
+  aztecCap.setAlarm(2, 95);
+  state.getTribes().push_back(aztecCap);
+
+  // Surviving second Aztec village
+  Colonize::TribeData aztecOther{};
+  aztecOther.x = 18;
+  aztecOther.y = 12;
+  aztecOther.nation = 5;
+  aztecOther.population = 2;
+  aztecOther.state.capital = 0;
+  aztecOther.setAlarm(2, 70);
+  aztecOther.setAlarm(0, 30);
+  state.getTribes().push_back(aztecOther);
+
+  // Unrelated Cherokee village
+  Colonize::TribeData cherokeeV{};
+  cherokeeV.x = 30;
+  cherokeeV.y = 30;
+  cherokeeV.nation = 8;
+  cherokeeV.population = 3;
+  cherokeeV.setAlarm(2, 85);
+  state.getTribes().push_back(cherokeeV);
+
+  // Spanish Dragoon attacker
+  Colonize::UnitData dragoon{};
+  dragoon.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+  dragoon.owner = 2;
+  dragoon.x = 11;
+  dragoon.y = 10;
+  int atkIdx = state.addUnit(dragoon);
+
+  // 1. Destroying a non-capital village must NOT reset agitation
+  CombatOdds subOdds = CombatSystem::calculateCombatOdds(state, gd, atkIdx, -1, -1, 0);
+  CombatResult subRes = CombatSystem::resolveCombat(state, gd, subOdds, true);
+  assert(subRes.destroyedVillage);
+  assert(!subRes.destroyedTribalCapital);
+  assert(subRes.bowedTribeIndex == -1);
+  assert(state.getIndianRelations(1)->aggr[2].aggr == 100);
+  assert(state.getTribes()[1].getAlarm(2) == 70); // aztecOther shifted to index 1
+
+  // 2. Destroying the Aztec capital (now index 0) resets Aztec agitation toward Spain
+  state.getUnit(atkIdx)->x = 13;
+  state.getUnit(atkIdx)->y = 10;
+  CombatOdds capOdds = CombatSystem::calculateCombatOdds(state, gd, atkIdx, -1, -1, 0);
+  CombatResult capRes = CombatSystem::resolveCombat(state, gd, capOdds, true);
+  assert(capRes.destroyedVillage);
+  assert(capRes.destroyedTribalCapital);
+  assert(capRes.bowedTribeIndex == 1);
+  assert(state.getIndianRelations(1)->aggr[2].aggr == 15);
+  assert(state.getIndianRelations(1)->aggr[0].aggr == 60); // Other European nations untouched
+  assert(state.getTribes()[0].getAlarm(2) == 0);           // aztecOther alarm toward Spain cleared
+  assert(state.getTribes()[0].getAlarm(0) == 30);          // aztecOther alarm toward England untouched
+
+  // Unrelated Cherokee tribe must remain completely untouched
+  assert(state.getIndianRelations(4)->aggr[2].aggr == 90);
+  assert(state.getTribes()[1].getAlarm(2) == 85);
+
+  std::cout << "[PASS] testIndianCapitalDestructionResetsAgitation\n";
+}
+
+void testMilitaryEscortDefendsBeforeNonMilitary() {
+  GameState state;
+  setupNations(state);
+  Colonize::GameData gd = loadTestData();
+  state.setGameData(&gd);
+  Colonize::MapTile grass{};
+  grass.full = 0x02; // Grassland
+  for (int y = 0; y < state.getMapHeight(); ++y) {
+    for (int x = 0; x < state.getMapWidth(); ++x) {
+      state.setTile(0, x, y, grass);
+    }
+  }
+
+  CombatSystem::setWar(state, 0, 1, true);
+  CombatSystem::setWar(state, 0, 4, true);
+
+  // 1. Treasure (lower index) + Soldier (higher index) on same tile
+  Colonize::UnitData treasure{};
+  treasure.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
+  treasure.owner = 0;
+  treasure.x = 15;
+  treasure.y = 15;
+  treasure.profession = 50; // 5000 gold
+  const int treasureIdx = state.addUnit(treasure);
+
+  Colonize::UnitData escort{};
+  escort.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  escort.owner = 0;
+  escort.x = 15;
+  escort.y = 15;
+  const int escortIdx = state.addUnit(escort);
+
+  Colonize::UnitData frenchDragoon{};
+  frenchDragoon.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+  frenchDragoon.owner = 1;
+  frenchDragoon.x = 16;
+  frenchDragoon.y = 15;
+  const int frenchIdx = state.addUnit(frenchDragoon);
+
+  Colonize::UnitData nativeBrave{};
+  nativeBrave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+  nativeBrave.owner = 4;
+  nativeBrave.x = 14;
+  nativeBrave.y = 15;
+  const int braveIdx = state.addUnit(nativeBrave);
+
+  assert(CombatSystem::findStrongestDefender(state, gd, 15, 15, frenchIdx) == escortIdx);
+  assert(CombatSystem::findStrongestDefender(state, gd, 15, 15, braveIdx) == escortIdx);
+
+  auto euroIntent = CombatSystem::checkCombatIntent(state, gd, frenchIdx, 15, 15);
+  assert(euroIntent.status == CombatIntentStatus::AttackHostileUnit);
+  assert(euroIntent.targetUnitIndex == escortIdx);
+
+  auto nativeIntent = CombatSystem::checkCombatIntent(state, gd, braveIdx, 15, 15);
+  assert(nativeIntent.status == CombatIntentStatus::AttackHostileUnit);
+  assert(nativeIntent.targetUnitIndex == escortIdx);
+  (void)treasureIdx;
+
+  // 2. Fortified disarmed Veteran Colonist (lower index) + unfortified regular Soldier (higher index)
+  Colonize::UnitData vetColonist{};
+  vetColonist.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+  vetColonist.profession = static_cast<uint8_t>(Colonize::Profession::VeteranSoldier);
+  vetColonist.order = UnitActionSystem::kOrderFortified;
+  vetColonist.owner = 0;
+  vetColonist.x = 20;
+  vetColonist.y = 20;
+  state.addUnit(vetColonist);
+
+  Colonize::UnitData regSoldier{};
+  regSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  regSoldier.owner = 0;
+  regSoldier.x = 20;
+  regSoldier.y = 20;
+  const int regSoldierIdx = state.addUnit(regSoldier);
+
+  Colonize::UnitData att2{};
+  att2.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  att2.owner = 1;
+  att2.x = 21;
+  att2.y = 20;
+  const int att2Idx = state.addUnit(att2);
+
+  assert(CombatSystem::findStrongestDefender(state, gd, 20, 20, att2Idx) == regSoldierIdx);
+  assert(CombatSystem::checkCombatIntent(state, gd, att2Idx, 20, 20).targetUnitIndex == regSoldierIdx);
+
+  // 3. Only non-military units on tile: Colonist (def 1) still defends before Treasure (def 0)
+  Colonize::UnitData tr3{};
+  tr3.type = static_cast<uint8_t>(Colonize::UnitType::Treasure);
+  tr3.owner = 0;
+  tr3.x = 24;
+  tr3.y = 24;
+  state.addUnit(tr3);
+
+  Colonize::UnitData col3{};
+  col3.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+  col3.owner = 0;
+  col3.x = 24;
+  col3.y = 24;
+  const int col3Idx = state.addUnit(col3);
+
+  Colonize::UnitData att3{};
+  att3.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  att3.owner = 1;
+  att3.x = 25;
+  att3.y = 24;
+  const int att3Idx = state.addUnit(att3);
+
+  assert(CombatSystem::findStrongestDefender(state, gd, 24, 24, att3Idx) == col3Idx);
+
+  std::cout << "[PASS] testMilitaryEscortDefendsBeforeNonMilitary\n";
+}
+
+void testLandUnitsCannotAttackShipsOrEmbarkedUnits() {
+  Colonize::GameData gd;
+  assert(gd.load(ViceroyTest::getAssetsDirString()));
+
+  GameState state;
+  state.setGameData(&gd);
+  state.setPlayerControl(0, Colonize::PlayerControl::Human);
+  state.setPlayerControl(1, Colonize::PlayerControl::AI);
+
+  // Land at x=10, water at x=11
+  auto setTerrain = [&](int x, int y, uint8_t l0) {
+    Colonize::MapTile t0{};
+    t0.full = l0;
+    state.setTile(0, x, y, t0);
+  };
+  for (int y = 8; y <= 14; ++y) {
+    setTerrain(10, y, 2);    // Grassland
+    setTerrain(11, y, 0x19); // Ocean
+  }
+
+  // English ship at sea (11, 10) carrying an English Soldier passenger
+  Colonize::UnitData ship{};
+  ship.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+  ship.owner = 0;
+  ship.x = 11;
+  ship.y = 10;
+  const int shipIdx = state.addUnit(ship);
+
+  Colonize::UnitData passenger{};
+  passenger.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  passenger.owner = 0;
+  passenger.x = 11;
+  passenger.y = 10;
+  passenger.order = UnitActionSystem::kOrderSentry;
+  const int passIdx = state.addUnit(passenger);
+  assert(MovementSystem::boardUnitOntoShip(state, gd, passIdx, shipIdx));
+
+  // Hostile land attackers of every faction on adjacent shore (10, 10)
+  CombatSystem::setWar(state, 0, 1, true);
+  CombatSystem::setWar(state, 0, 4, true);
+
+  auto addLandAttacker = [&](uint8_t owner, Colonize::UnitType type, uint8_t royal = 0) {
+    Colonize::UnitData u{};
+    u.type = static_cast<uint8_t>(type);
+    u.owner = owner;
+    u.x = 10;
+    u.y = 10;
+    u.royalFlags = royal;
+    return state.addUnit(u);
+  };
+
+  const int euroSoldierIdx = addLandAttacker(1, Colonize::UnitType::Soldier);
+  const int euroDragoonIdx = addLandAttacker(1, Colonize::UnitType::Dragoon);
+  const int euroArtilleryIdx = addLandAttacker(1, Colonize::UnitType::Artillery);
+  const int nativeMountedIdx = addLandAttacker(4, Colonize::UnitType::MountedWarrior);
+
+  for (int attIdx : {euroSoldierIdx, euroDragoonIdx, euroArtilleryIdx, nativeMountedIdx}) {
+    assert(CombatSystem::findStrongestDefender(state, gd, 11, 10, attIdx) == -1);
+    assert(CombatSystem::checkCombatIntent(state, gd, attIdx, 11, 10).status ==
+           CombatIntentStatus::None);
+  }
+
+  // Also test docked ship with embarked Soldier in coastal colony at (10, 12) (no land garrison):
+  // land attackers attack the colony militia (defIdx == -1), NEVER the docked ship or its passenger.
+  Colonize::ColonyData port{};
+  std::snprintf(port.name, sizeof(port.name), "PortRoyal");
+  port.nation = 0;
+  port.x = 10;
+  port.y = 12;
+  port.population = 2;
+  state.addColony(port);
+
+  Colonize::UnitData dockedShip{};
+  dockedShip.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
+  dockedShip.owner = 0;
+  dockedShip.x = 10;
+  dockedShip.y = 12;
+  const int dockedShipIdx = state.addUnit(dockedShip);
+
+  Colonize::UnitData dockedPass{};
+  dockedPass.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+  dockedPass.owner = 0;
+  dockedPass.x = 10;
+  dockedPass.y = 12;
+  dockedPass.order = UnitActionSystem::kOrderSentry;
+  const int dockedPassIdx = state.addUnit(dockedPass);
+  assert(MovementSystem::boardUnitOntoShip(state, gd, dockedPassIdx, dockedShipIdx));
+
+  for (int attIdx : {euroSoldierIdx, nativeMountedIdx}) {
+    assert(CombatSystem::findStrongestDefender(state, gd, 10, 12, attIdx) == -1);
+    const auto intent = CombatSystem::checkCombatIntent(state, gd, attIdx, 10, 12);
+    assert(intent.status == CombatIntentStatus::AttackHostileColony);
+    assert(intent.targetUnitIndex == -1);
+  }
+
+  std::cout << "[PASS] testLandUnitsCannotAttackShipsOrEmbarkedUnits\n";
+}
+
+void testVillageSizeMultiHitDestruction() {
+  GameState state;
+  setupNations(state);
+  Colonize::GameData gd = loadTestData();
+  state.setGameData(&gd);
+  state.getPlayer(2).control = static_cast<uint8_t>(Colonize::PlayerControl::Human);
+
+  // Set authentic civ levels: Inca=3 (Civilized), Aztec=2 (Advanced), Cherokee=1 (Agrarian), Apache=0 (Semi-Nomadic)
+  state.getIndianRelations(0)->level = 3;
+  state.getIndianRelations(1)->level = 2;
+  state.getIndianRelations(4)->level = 1;
+  state.getIndianRelations(5)->level = 0;
+
+  // Spanish Veteran Dragoon attacker
+  Colonize::UnitData dragoon{};
+  dragoon.type = static_cast<uint8_t>(Colonize::UnitType::Dragoon);
+  dragoon.profession = static_cast<uint8_t>(Colonize::Profession::VeteranDragoon);
+  dragoon.owner = 2;
+  dragoon.x = 10;
+  dragoon.y = 10;
+  const int atkIdx = state.addUnit(dragoon);
+
+  // Helper: verify a village of given population takes exactly `expectedHits` winning attacks to burn down
+  auto verifyVillageHits = [&](uint8_t rawNation, uint8_t pop, bool isCapital, int expectedHits) {
+    Colonize::TribeData v{};
+    v.x = 11;
+    v.y = 10;
+    v.nation = rawNation;
+    v.population = pop;
+    v.state.capital = isCapital ? 1 : 0;
+    state.getTribes().push_back(v);
+    const int vIdx = static_cast<int>(state.getTribes().size()) - 1;
+    const uint8_t burnedBefore = state.getNation(2).villagesBurned;
+
+    for (int hit = 1; hit <= expectedHits; ++hit) {
+      state.getUnit(atkIdx)->moves = 0;
+      CombatOdds odds = CombatSystem::calculateCombatOdds(state, gd, atkIdx, -1, -1, vIdx);
+      CombatResult res = CombatSystem::resolveCombat(state, gd, odds, true);
+      assert(res.attackerWon);
+      if (hit < expectedHits) {
+        assert(res.damagedVillage);
+        assert(!res.destroyedVillage);
+        assert(res.dialogName.empty());
+        assert(res.treasureSpawnGold == 0);
+        assert(state.getNation(2).villagesBurned == burnedBefore);
+        assert(state.getTribes()[vIdx].population == static_cast<uint8_t>(pop - hit));
+      } else {
+        assert(!res.damagedVillage);
+        assert(res.destroyedVillage);
+        assert(res.dialogName == "LOOT");
+        assert(res.soundName == "ColonyBurning");
+        assert(res.treasureSpawnGold > 0);
+        assert(state.getNation(2).villagesBurned == burnedBefore + 1);
+      }
+    }
+  };
+
+  // Semi-Nomadic Camp (pop 3 -> 3 hits) & Capital (pop 4 -> 4 hits)
+  verifyVillageHits(9, 3, false, 3);
+  verifyVillageHits(9, 4, true, 4);
+  // Agrarian Village (pop 5 -> 5 hits) & Capital (pop 7 -> 7 hits)
+  verifyVillageHits(8, 5, false, 5);
+  verifyVillageHits(8, 7, true, 7);
+  // Advanced Aztec City (pop 7 -> 7 hits) & Capital (pop 10 -> 10 hits)
+  verifyVillageHits(5, 7, false, 7);
+  verifyVillageHits(5, 10, true, 10);
+  // Civilized Inca City (pop 9 -> 9 hits) & Capital (pop 13 -> 13 hits)
+  verifyVillageHits(4, 9, false, 9);
+  verifyVillageHits(4, 13, true, 13);
+
+  // Grudge flag set for human attacker on destroyed Aztec tribe (index 1)
+  assert((state.getIndianRelations(1)->aiFlags & Colonize::kIndianAiFlagGrudge) != 0);
+
+  // Verify a defending Brave on a village tile absorbs the hit without reducing village population
+  Colonize::TribeData guardedVillage{};
+  guardedVillage.x = 11;
+  guardedVillage.y = 10;
+  guardedVillage.nation = 5; // Aztec
+  guardedVillage.population = 2;
+  state.getTribes().push_back(guardedVillage);
+  const int gvIdx = static_cast<int>(state.getTribes().size()) - 1;
+
+  Colonize::UnitData brave{};
+  brave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+  brave.owner = 5;
+  brave.x = 11;
+  brave.y = 10;
+  const int braveIdx = state.addUnit(brave);
+
+  state.getUnit(atkIdx)->moves = 0;
+  CombatOdds braveOdds = CombatSystem::calculateCombatOdds(state, gd, atkIdx, braveIdx, -1, gvIdx);
+  CombatResult braveRes = CombatSystem::resolveCombat(state, gd, braveOdds, true);
+  assert(braveRes.attackerWon);
+  assert(!braveRes.damagedVillage);
+  assert(!braveRes.destroyedVillage);
+  assert(state.getTribes()[gvIdx].population == 2); // Population untouched while Brave defended
+
+  // Verify intrinsic village defense scales with tribe armedBraves / horsePool (VICEROY.EXE:0x5c9d0)
+  state.getIndianRelations(1)->armedBraves = 0;
+  state.getIndianRelations(1)->horsePool = 0;
+  CombatOdds baseVillageOdds = CombatSystem::calculateCombatOdds(state, gd, atkIdx, -1, -1, gvIdx);
+  assert(baseVillageOdds.defenderType == static_cast<uint8_t>(Colonize::UnitType::Brave));
+  assert(baseVillageOdds.baseDefense == 1.0f);
+
+  state.getIndianRelations(1)->armedBraves = 2;
+  CombatOdds armedVillageOdds = CombatSystem::calculateCombatOdds(state, gd, atkIdx, -1, -1, gvIdx);
+  assert(armedVillageOdds.defenderType == static_cast<uint8_t>(Colonize::UnitType::ArmedBrave));
+  assert(armedVillageOdds.baseDefense == 2.0f);
+
+  state.getIndianRelations(1)->horsePool = 25;
+  CombatOdds mountedWarriorVillageOdds = CombatSystem::calculateCombatOdds(state, gd, atkIdx, -1, -1, gvIdx);
+  assert(mountedWarriorVillageOdds.defenderType == static_cast<uint8_t>(Colonize::UnitType::MountedWarrior));
+  assert(mountedWarriorVillageOdds.baseDefense == 3.0f);
+
+  // Verify Artillery attacking a Native Village gets full +50% Attack Bonus (and no -75% Artillery In Open),
+  // whereas Artillery attacking an unfortified unit in open terrain suffers -75% Artillery In Open.
+  Colonize::UnitData art{};
+  art.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+  art.owner = 0; // English
+  art.x = 10;
+  art.y = 10;
+  const int artIdx = state.addUnit(art);
+
+  auto hasMod = [](const std::vector<CombatModifier>& mods, const std::string& label, int pct) {
+    for (const auto& m : mods) {
+      if (m.label == label && m.percent == pct) return true;
+    }
+    return false;
+  };
+
+  CombatOdds artVillageOdds = CombatSystem::calculateCombatOdds(state, gd, artIdx, -1, -1, gvIdx);
+  assert(hasMod(artVillageOdds.attackModifiers, "Attack Bonus", 50));
+  assert(!hasMod(artVillageOdds.attackModifiers, "Artillery In Open", -75));
+  assert(artVillageOdds.effectiveAttack > 10.0f); // 7 * 1.5 = 10.5
+
+  // Artillery attacking an unfortified Brave in open terrain suffers -75% Artillery In Open
+  Colonize::UnitData openBrave{};
+  openBrave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+  openBrave.owner = 5;
+  openBrave.x = 10;
+  openBrave.y = 11;
+  const int openBraveIdx = state.addUnit(openBrave);
+
+  CombatOdds artOpenOdds = CombatSystem::calculateCombatOdds(state, gd, artIdx, openBraveIdx, -1, -1);
+  assert(hasMod(artOpenOdds.attackModifiers, "Attack Bonus", 50));
+  assert(hasMod(artOpenOdds.attackModifiers, "Artillery In Open", -75));
+  assert(artOpenOdds.effectiveAttack < 3.0f); // 7 * 1.5 * 0.25 = 2.625
+
+  // Artillery attacking a fortified European unit avoids -75% Artillery In Open
+  Colonize::UnitData fortSoldier{};
+  fortSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  fortSoldier.owner = 1; // French
+  fortSoldier.x = 9;
+  fortSoldier.y = 10;
+  fortSoldier.order = UnitActionSystem::kOrderFortified;
+  const int fortSoldierIdx = state.addUnit(fortSoldier);
+
+  CombatOdds artFortUnitOdds = CombatSystem::calculateCombatOdds(state, gd, artIdx, fortSoldierIdx, -1, -1);
+  assert(hasMod(artFortUnitOdds.attackModifiers, "Attack Bonus", 50));
+  assert(!hasMod(artFortUnitOdds.attackModifiers, "Artillery In Open", -75));
+  assert(artFortUnitOdds.effectiveAttack > 10.0f);
+
+  std::cout << "[PASS] testVillageSizeMultiHitDestruction\n";
+}
+
+void testDosCombatModifiersParity() {
+  GameState state;
+  setupNations(state);
+  Colonize::GameData gd = loadTestData();
+  state.setGameData(&gd);
+
+  auto hasMod = [](const std::vector<CombatModifier>& mods, const std::string& label, int pct) {
+    for (const auto& m : mods) {
+      if (m.label == label && m.percent == pct) return true;
+    }
+    return false;
+  };
+  auto hasLabel = [](const std::vector<CombatModifier>& mods, const std::string& label) {
+    for (const auto& m : mods) {
+      if (m.label == label) return true;
+    }
+    return false;
+  };
+
+  // Setup forested tile at (15, 15) and mountains tile at (16, 15)
+  Colonize::MapTile forest{};
+  forest.full = 0x0A; // Forested Grassland (+50% terrain def)
+  state.setTile(0, 15, 15, forest);
+  Colonize::MapTile mountains{};
+  mountains.full = 0xA2; // Mountains (+150% terrain def)
+  state.setTile(0, 16, 15, mountains);
+
+  // Set civ levels: Inca=3, Aztec=2, Cherokee=1, Apache=0
+  state.getIndianRelations(0)->level = 3;
+  state.getIndianRelations(1)->level = 2;
+  state.getIndianRelations(4)->level = 1;
+  state.getIndianRelations(5)->level = 0;
+
+  Colonize::UnitData soldier{};
+  soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  soldier.owner = 0;
+  soldier.x = 14;
+  soldier.y = 15;
+  const int solIdx = state.addUnit(soldier);
+
+  // 1. Native Settlement Defense replaces terrain defense
+  // Camp (+50%), Village Capital (+100%), Aztec City (+100%), Inca Capital (+200%)
+  Colonize::TribeData camp{};
+  camp.x = 15; camp.y = 15; camp.nation = 9; camp.population = 3; camp.state.capital = 0;
+  state.getTribes().push_back(camp);
+  CombatOdds campOdds = CombatSystem::calculateCombatOdds(state, gd, solIdx, -1, -1, 0);
+  assert(hasMod(campOdds.defenseModifiers, "Camp", 50));
+  assert(!hasLabel(campOdds.defenseModifiers, "Terrain"));
+
+  Colonize::TribeData vilCap{};
+  vilCap.x = 15; vilCap.y = 15; vilCap.nation = 8; vilCap.population = 7; vilCap.state.capital = 1;
+  state.getTribes().push_back(vilCap);
+  CombatOdds vilCapOdds = CombatSystem::calculateCombatOdds(state, gd, solIdx, -1, -1, 1);
+  assert(hasMod(vilCapOdds.defenseModifiers, "Capital", 100));
+
+  Colonize::TribeData aztecCity{};
+  aztecCity.x = 15; aztecCity.y = 15; aztecCity.nation = 5; aztecCity.population = 7; aztecCity.state.capital = 0;
+  state.getTribes().push_back(aztecCity);
+  CombatOdds aztecCityOdds = CombatSystem::calculateCombatOdds(state, gd, solIdx, -1, -1, 2);
+  assert(hasMod(aztecCityOdds.defenseModifiers, "City", 100));
+
+  Colonize::TribeData incaCap{};
+  incaCap.x = 15; incaCap.y = 15; incaCap.nation = 4; incaCap.population = 13; incaCap.state.capital = 1;
+  state.getTribes().push_back(incaCap);
+  CombatOdds incaCapOdds = CombatSystem::calculateCombatOdds(state, gd, solIdx, -1, -1, 3);
+  assert(hasMod(incaCapOdds.defenseModifiers, "Capital", 200));
+
+  // 2. Damaged Artillery base strength is 5/3 instead of 7/5
+  Colonize::UnitData dmgArt{};
+  dmgArt.type = static_cast<uint8_t>(Colonize::UnitType::Artillery);
+  dmgArt.owner = 0;
+  dmgArt.x = 14; dmgArt.y = 15;
+  dmgArt.setDamaged(true);
+  const int dmgArtIdx = state.addUnit(dmgArt);
+
+  Colonize::UnitData frSoldier{};
+  frSoldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+  frSoldier.owner = 1;
+  frSoldier.x = 15; frSoldier.y = 15;
+  const int frSolIdx = state.addUnit(frSoldier);
+
+  CombatOdds dmgArtAttOdds = CombatSystem::calculateCombatOdds(state, gd, dmgArtIdx, frSolIdx);
+  assert(dmgArtAttOdds.baseAttack == 5.0f);
+  CombatOdds dmgArtDefOdds = CombatSystem::calculateCombatOdds(state, gd, frSolIdx, dmgArtIdx);
+  assert(dmgArtDefOdds.baseDefense == 3.0f);
+
+  // 3. Naval Cargo Overload Malus (-12.5% per occupied hold)
+  Colonize::UnitData frigate{};
+  frigate.type = static_cast<uint8_t>(Colonize::UnitType::Frigate);
+  frigate.owner = 0;
+  frigate.x = 2; frigate.y = 2;
+  frigate.holdsOccupied = 4; // -50%
+  const int frigIdx = state.addUnit(frigate);
+
+  Colonize::UnitData galleon{};
+  galleon.type = static_cast<uint8_t>(Colonize::UnitType::Galleon);
+  galleon.owner = 1;
+  galleon.x = 3; galleon.y = 2;
+  galleon.holdsOccupied = 2; // -25%
+  const int galIdx = state.addUnit(galleon);
+
+  CombatOdds navalOdds = CombatSystem::calculateCombatOdds(state, gd, frigIdx, galIdx);
+  assert(hasMod(navalOdds.attackModifiers, "Cargo", -50));
+  assert(hasMod(navalOdds.defenseModifiers, "Cargo", -25));
+  assert(navalOdds.effectiveAttack == 8.0f);  // 16 * 0.5
+  assert(navalOdds.effectiveDefense == 7.5f); // 10 * 0.75
+
+  // 4. Unfortified Colony Defense (+50%)
+  Colonize::ColonyData unfortCol{};
+  std::snprintf(unfortCol.name, sizeof(unfortCol.name), "NewTown");
+  unfortCol.x = 20; unfortCol.y = 20; unfortCol.nation = 1; unfortCol.population = 2;
+  unfortCol.buildings.stockade = 0;
+  state.addColony(unfortCol);
+  CombatOdds unfortColOdds = CombatSystem::calculateCombatOdds(state, gd, solIdx, -1, 0, -1);
+  assert(hasMod(unfortColOdds.defenseModifiers, "Colony", 50));
+
+  // 5. Ambush transfers terrain bonus (no double-counting) and Fortified defender negates Ambush
+  Colonize::UnitData brave{};
+  brave.type = static_cast<uint8_t>(Colonize::UnitType::Brave);
+  brave.owner = 5;
+  brave.x = 14; brave.y = 15;
+  const int braveIdx = state.addUnit(brave);
+
+  state.getUnit(frSolIdx)->order = UnitActionSystem::kOrderNone;
+  CombatOdds ambushOdds = CombatSystem::calculateCombatOdds(state, gd, braveIdx, frSolIdx);
+  assert(hasMod(ambushOdds.attackModifiers, "Ambush", 50));
+  assert(!hasLabel(ambushOdds.defenseModifiers, "Terrain")); // Transferred, not double-counted
+
+  state.getUnit(frSolIdx)->order = UnitActionSystem::kOrderFortified;
+  CombatOdds fortVsAmbushOdds = CombatSystem::calculateCombatOdds(state, gd, braveIdx, frSolIdx);
+  assert(!hasLabel(fortVsAmbushOdds.attackModifiers, "Ambush")); // Fortified negates Ambush
+  assert(hasMod(fortVsAmbushOdds.defenseModifiers, "Terrain", 50));
+  assert(hasMod(fortVsAmbushOdds.defenseModifiers, "Fortified", 50));
+
+  // 6. Fortified stacking cap: stacks on Stockade (+100%), NOT on Fort (+150%) or Mountains (+150%)
+  state.getUnit(frSolIdx)->x = 16; state.getUnit(frSolIdx)->y = 15; // Mountains (+150%)
+  CombatOdds mtnFortOdds = CombatSystem::calculateCombatOdds(state, gd, solIdx, frSolIdx);
+  assert(hasMod(mtnFortOdds.defenseModifiers, "Terrain", 150));
+  assert(!hasLabel(mtnFortOdds.defenseModifiers, "Fortified"));
+
+  state.getColonies()[0].buildings.stockade = 1; // Stockade (+100%)
+  state.getUnit(frSolIdx)->x = 20; state.getUnit(frSolIdx)->y = 20;
+  CombatOdds stockFortOdds = CombatSystem::calculateCombatOdds(state, gd, solIdx, frSolIdx, 0, -1);
+  assert(hasMod(stockFortOdds.defenseModifiers, "Colony", 100));
+  assert(hasMod(stockFortOdds.defenseModifiers, "Fortified", 50));
+
+  state.getColonies()[0].buildings.stockade = 3; // Fort (+150%)
+  CombatOdds fortColFortOdds = CombatSystem::calculateCombatOdds(state, gd, solIdx, frSolIdx, 0, -1);
+  assert(hasMod(fortColFortOdds.defenseModifiers, "Colony", 150));
+  assert(!hasLabel(fortColFortOdds.defenseModifiers, "Fortified"));
+
+  // 7. Armed land attacker (>1) vs unarmed land defender (<2) halves defender defense (-50%)
+  Colonize::UnitData unarmedCol{};
+  unarmedCol.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+  unarmedCol.owner = 1;
+  unarmedCol.x = 14; unarmedCol.y = 14;
+  const int unarmedIdx = state.addUnit(unarmedCol);
+  CombatOdds unarmedOdds = CombatSystem::calculateCombatOdds(state, gd, solIdx, unarmedIdx);
+  assert(hasMod(unarmedOdds.defenseModifiers, "Unarmed", -50));
+
+  // 8. Fortified Artillery outside colony avoids -75% Artillery In Open
+  state.getUnit(dmgArtIdx)->order = UnitActionSystem::kOrderNone;
+  CombatOdds openArtDefOdds = CombatSystem::calculateCombatOdds(state, gd, frSolIdx, dmgArtIdx);
+  assert(hasMod(openArtDefOdds.defenseModifiers, "Artillery In Open", -75));
+
+  state.getUnit(dmgArtIdx)->order = UnitActionSystem::kOrderFortified;
+  CombatOdds fortArtDefOdds = CombatSystem::calculateCombatOdds(state, gd, frSolIdx, dmgArtIdx);
+  assert(!hasLabel(fortArtDefOdds.defenseModifiers, "Artillery In Open"));
+
+  // 9. Previewing strongest defender (allowPaulRevereMuster=false) never mutates Paul Revere muskets/units
+  Colonize::ColonyData prCol{};
+  std::snprintf(prCol.name, sizeof(prCol.name), "Lexington");
+  prCol.nation = 0;
+  prCol.x = 18;
+  prCol.y = 18;
+  prCol.population = 1;
+  prCol.profession[0] = static_cast<uint8_t>(Colonize::Profession::FreeColonist);
+  prCol.stock[static_cast<size_t>(Colonize::CargoType::Muskets)] = 50;
+  const int prColIdx = state.addColony(prCol);
+  state.setNationFoundingFather(0, Colonize::FoundingFatherId::PaulRevere, true);
+  const size_t unitsBeforePreview = state.getUnits().size();
+  const int previewDef = CombatSystem::findStrongestDefender(
+      state, gd, 18, 18, frSolIdx, /*allowPaulRevereMuster=*/false);
+  assert(previewDef < 0);
+  assert(state.getUnits().size() == unitsBeforePreview);
+  assert(state.getColonies()[prColIdx].stock[static_cast<size_t>(Colonize::CargoType::Muskets)] == 50);
+
+  const int committedDef = CombatSystem::findStrongestDefender(
+      state, gd, 18, 18, frSolIdx, /*allowPaulRevereMuster=*/true);
+  assert(committedDef >= 0);
+  assert(state.getUnits().size() == unitsBeforePreview + 1);
+  assert(state.getColonies()[prColIdx].stock[static_cast<size_t>(Colonize::CargoType::Muskets)] == 0);
+
+  std::cout << "[PASS] testDosCombatModifiersParity\n";
+}
+
 int main() {
   std::cout << "Running Viceroy Epic 6 Combat System Tests...\n";
   testCombatBaseStrengthAndModifiers();
@@ -1862,6 +2690,11 @@ int main() {
   testMultiHoldSeizureAndFatigueThreshold();
   testCombatIntentMixedNavalUnarmedAndRevolution();
   testNavalLossRemovesEmbarkedPassengers();
+  testIndianCapitalDestructionResetsAgitation();
+  testMilitaryEscortDefendsBeforeNonMilitary();
+  testLandUnitsCannotAttackShipsOrEmbarkedUnits();
+  testVillageSizeMultiHitDestruction();
+  testDosCombatModifiersParity();
   std::cout << "All Epic 6 Combat System Tests PASSED successfully!\n";
   return 0;
 }

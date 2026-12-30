@@ -98,26 +98,26 @@ void Gsound::initializeTrackList() {
     addTrack(MusicId::HoleInTheWall,            {{0x5dae, 1}, {0x5dd9, 2}, {0x5dff, 3}, {0x5e4f, 4}, {0x5e87, 5}});
     addTrack(MusicId::Nightingale,              {{0x5f64, 1}, {0x6060, 2}, {0x6179, 3}});
 
-    // Military / Fife & Drum tracks (Channel 9 = General MIDI Drum Kit)
-    addTrack(MusicId::LoveForever,              {{0x1638, 1}, {0x169e, 2}, {0x16a9, 3}, {0x16b8, 4}, {0x1848, 5}, {0x16c7, 9}});
-    addTrack(MusicId::YorkFusiliers,            {{0x1b8a, 1}, {0x1c3e, 2}, {0x1c49, 3}, {0x1c58, 4}, {0x1c67, 9}});
-    addTrack(MusicId::WashingtonArtilleryMarch, {{0x0f44, 1}, {0x10c5, 2}, {0x10d0, 3}, {0x10df, 4}, {0x12c4, 5}, {0x10ee, 9}});
-    addTrack(MusicId::RoadToBoston,             {{0x1638, 1}, {0x169e, 2}, {0x16a9, 3}, {0x16b8, 4}, {0x1848, 5}, {0x16c7, 9}});
-    addTrack(MusicId::IndependenceWay,          {{0x12e4, 1}, {0x1384, 2}, {0x138f, 3}, {0x1421, 4}, {0x14e7, 5}, {0x142e, 9}});
+    // Independence & Military / Fife & Drum tracks (Channel 9 = General MIDI Drum Kit)
+    addTrack(MusicId::LoveForever,              {{0x1b8a, 1}, {0x1c3e, 2}, {0x1c49, 3}, {0x1c58, 4}, {0x1c67, 9}});
+    addTrack(MusicId::YorkFusiliers,            {{0x0f44, 1}, {0x10c5, 2}, {0x10d0, 3}, {0x10df, 4}, {0x12c4, 5}, {0x10ee, 9}});
+    addTrack(MusicId::WashingtonArtilleryMarch, {{0x1638, 1}, {0x169e, 2}, {0x16a9, 3}, {0x16b8, 4}, {0x1848, 5}, {0x16c7, 9}});
+    addTrack(MusicId::RoadToBoston,             {{0x12e4, 1}, {0x1384, 2}, {0x138f, 3}, {0x1421, 4}, {0x14e7, 5}, {0x142e, 9}});
+    addTrack(MusicId::IndependenceWay,          {{0x0f44, 1}, {0x10c5, 2}, {0x10d0, 3}, {0x10df, 4}, {0x12c4, 5}, {0x10ee, 9}});
 
-    addTrack(MusicId::TheReveille,              {{0x0f44, 1}, {0x10c5, 2}, {0x10d0, 3}, {0x10df, 4}, {0x12c4, 5}, {0x10ee, 9}});
-    addTrack(MusicId::SuccessfulCampaign,       {{0x0b14, 1}, {0x0bfd, 2}, {0x0c08, 3}, {0x0c17, 4}, {0x0c26, 9}});
-    addTrack(MusicId::MorellisLesson,           {{0x07cc, 1}, {0x08b3, 2}, {0x08be, 3}, {0x08cd, 4}, {0x08dc, 9}});
-    addTrack(MusicId::ToArms,                   {{0x03ee, 1}, {0x0401, 2}, {0x042f, 3}, {0x043a, 4}, {0x0459, 9}});
+    addTrack(MusicId::TheReveille,              {{0x0b14, 1}, {0x0bfd, 2}, {0x0c08, 3}, {0x0c17, 4}, {0x0c26, 9}});
+    addTrack(MusicId::SuccessfulCampaign,       {{0x07cc, 1}, {0x08b3, 2}, {0x08be, 3}, {0x08cd, 4}, {0x08dc, 9}});
+    addTrack(MusicId::MorellisLesson,           {{0x03ee, 1}, {0x0401, 2}, {0x042f, 3}, {0x043a, 4}, {0x0459, 9}});
+    addTrack(MusicId::ToArms,                   {{0x0100, 1}, {0x0175, 2}, {0x0180, 3}, {0x018f, 4}, {0x019e, 9}});
 
-    addTrack(MusicId::IndianVictory,            {{0x0100, 1}, {0x0175, 2}, {0x0180, 3}, {0x018f, 4}, {0x019e, 9}});
-    addTrack(MusicId::Natives,                  {{0x4aa1, 1}, {0x4a98, 2}, {0x4b8d, 3}, {0x4c1d, 4}, {0x4c73, 5}});
-    addTrack(MusicId::Tenochtitlan,             {{0x5cf5, 1}, {0x5cec, 2}, {0x5d85, 3}, {0x5d8c, 4}, {0x5d90, 5}});
-    addTrack(MusicId::PizarroAtCuzco,           {{0x59a9, 1}, {0x599e, 2}, {0x5a68, 3}, {0x5b1c, 4}, {0x5c3c, 5}});
+    // Indian tracks (0x32, 0x33, 0x35, 0x36 in GSOUND.COL)
+    addTrack(MusicId::IndianVictory,            {{0x4aa1, 1}, {0x4a98, 2}, {0x4b8d, 3}, {0x4c1d, 4}, {0x4c73, 5}});
+    addTrack(MusicId::Natives,                  {{0x5cf5, 1}, {0x5cec, 2}, {0x5d85, 3}, {0x5d8c, 4}, {0x5d90, 5}});
+    addTrack(MusicId::Tenochtitlan,             {{0x59a9, 1}, {0x599e, 2}, {0x5a68, 3}, {0x5b1c, 4}, {0x5c3c, 5}});
+    addTrack(MusicId::PizarroAtCuzco,           {{0x7886, 1}, {0x7937, 2}, {0x7958, 3}, {0x796b, 4}, {0x797e, 9}});
 
     // Cutscenes, Discovery & Cinematic Themes
     addTrack(MusicId::OpeningVoyage,            {{0x3f3e, 1}, {0x4104, 2}, {0x4271, 3}, {0x433e, 4}, {0x4419, 5}, {0x4496, 6}, {0x4537, 7}, {0x4603, 8}});
-    addTrack(MusicId::TheFriarAndTheNun,        {{0x7886, 1}, {0x7937, 2}, {0x7958, 3}, {0x796b, 4}, {0x797e, 9}});
     addTrack(MusicId::FountainOfYouth,          {{0x6838, 1}, {0x6994, 2}, {0x6b34, 3}, {0x6bc2, 4}, {0x6c5d, 5}, {0x6d45, 6}});
     addTrack(MusicId::HolyCityChime,            {{0x7af8, 1}});
     addTrack(MusicId::VictoryCelebration,       {{0x1edc, 1}, {0x1f70, 2}, {0x1f7b, 3}, {0x1f8a, 4}, {0x2274, 5}, {0x1f99, 9}});

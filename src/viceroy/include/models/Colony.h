@@ -114,7 +114,8 @@ public:
                              const GameState& gameState, const Colonize::GameData* gameData);
 
     static bool canAssignToBuilding(const Colonize::ColonyData& colony, uint8_t occupation);
-    static void assignToBuilding(Colonize::ColonyData& colony, int citizenIdx, uint8_t occupation);
+    static void assignToBuilding(Colonize::ColonyData& colony, int citizenIdx, uint8_t occupation,
+                                 const Colonize::GameData* gameData = nullptr);
 
     static void assignToGrass(Colonize::ColonyData& colony, int citizenIdx);
 
@@ -190,6 +191,14 @@ public:
                                        int customAmount = -1);
 
     // --- Education & Specialty Training (Story 2.9) ---
+    enum class TeacherEligibility {
+        Eligible,
+        NoSchoolhouse,
+        NotASpecialist,   // @NOTEACHER
+        NeedCollege,      // @NEEDCOLLEGE
+        NeedUniversity,   // @NEEDUNIVERSITY
+        SchoolFull        // @SCHOOL1 / @COLLEGE2 / University full
+    };
     struct SchoolSlot {
         uint8_t teacherIdx = 255;
         uint8_t studentIdx = 255;
@@ -197,16 +206,30 @@ public:
         uint8_t turnsRequired = 0;
     };
     static int getSchoolCapacity(const Colonize::ColonyData& colony);
+    static int getProfessionSchoolLevel(uint8_t profession, const Colonize::GameData* gameData = nullptr);
+    static bool isEligibleStudent(uint8_t profession);
+    static TeacherEligibility checkTeacherEligibility(const Colonize::ColonyData& colony,
+                                                      uint8_t profession,
+                                                      const Colonize::GameData* gameData = nullptr,
+                                                      int excludeCitizenIdx = -1);
+    static bool canProfessionTeachInColony(const Colonize::ColonyData& colony,
+                                           uint8_t profession,
+                                           const Colonize::GameData* gameData = nullptr);
     static SchoolSlot getSchoolSlot(const Colonize::ColonyData& colony, int slotIndex);
     static void setSchoolSlot(Colonize::ColonyData& colony, int slotIndex, const SchoolSlot& slot);
     static int getTurnsRequiredForEducation(uint8_t studentProfession, uint8_t targetProfession, const Colonize::GameData* gameData);
 
     // --- Colonist Removal & Colony Founding Assignment ---
+    static void autoAssignCitizen(Colonize::ColonyData& colony, int citizenIdx, const GameState& gameState, const Colonize::GameData* gameData);
     static void autoAssignFoundingCitizen(Colonize::ColonyData& colony, const GameState& gameState, const Colonize::GameData* gameData);
     static bool canRemoveColonistToBarrier(const Colonize::ColonyData& colony,
                                            bool allowAbandonFortified = false);
     static bool removeColonistToMap(Colonize::ColonyData& colony, GameState& gameState, int citizenIdx);
-    static bool abandonColony(int colonyIndex, GameState& gameState, int citizenIdx = 0);
+    static bool abandonColony(int colonyIndex,
+                              GameState& gameState,
+                              int citizenIdx = 0,
+                              Colonize::UnitType unitType = Colonize::UnitType::Colonist,
+                              int pioneerTools = 100);
 
     // --- Member Yield and Production Methods ---
     TileYield calculateWorkedTileYield(int offsetIdx) const;

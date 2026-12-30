@@ -188,24 +188,25 @@ namespace PhysRoad {
 }
 
 // ============================================================================
-// Resources (89-102)
+// Resources (89-102, matching NAMES.TXT @RESOURCE indices 0-13: sprite = 89 + id)
 // ============================================================================
 
 namespace PhysResource {
-    constexpr int SmallSilver       = 89;   // Small silver patch
-    constexpr int Oasis             = 90;   // Oasis
-    constexpr int Corn              = 91;   // Cornfield
-    constexpr int Cotton            = 92;   // Cotton
-    constexpr int Tobacco           = 93;   // Tobacco
-    constexpr int SugarCane         = 94;   // Sugar cane
-    constexpr int IronOre           = 95;   // Iron ore
-    constexpr int Fishery           = 96;   // Fishery
-    constexpr int Fur               = 97;   // Fur
-    constexpr int Deer              = 98;   // Deer
-    constexpr int Pine              = 99;   // Pine
-    constexpr int Separator         = 100;  // Unused
-    constexpr int BigSilver         = 101;  // Big silver patch
-    constexpr int Wheat             = 102;  // Wheat field
+    constexpr int SmallSilver       = 89;   // 0: Depleted Mine (small silver patch)
+    constexpr int Oasis             = 90;   // 1: Oasis
+    constexpr int Wheat             = 91;   // 2: Wheat (green stalk with golden grain)
+    constexpr int Cotton            = 92;   // 3: Prime Cotton
+    constexpr int Tobacco           = 93;   // 4: Prime Tobacco
+    constexpr int SugarCane         = 94;   // 5: Prime Sugar
+    constexpr int IronOre           = 95;   // 6: Minerals (scattered mineral nuggets)
+    constexpr int Minerals          = 95;   // 6: Minerals alias
+    constexpr int Fishery           = 96;   // 7: Fishery
+    constexpr int Fur               = 97;   // 8: Beaver / Fur
+    constexpr int Deer              = 98;   // 9: Game / Deer
+    constexpr int Pine              = 99;   // 10: Prime Timber / Pine
+    constexpr int Separator         = 100;  // 11: Unused 1x1 separator
+    constexpr int BigSilver         = 101;  // 12: Silver Deposit (big silver patch)
+    constexpr int OreDeposit        = 102;  // 13: Ore Deposit (hills iron ore boulder)
 }
 
 // ============================================================================

@@ -176,7 +176,9 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
             const auto& units = gameState().getUnits();
             for (int i = 0; i < static_cast<int>(units.size()); ++i) {
                 const auto& u = units[i];
-                if (u.type != 0xFF && !u.isInEuropeOrTransit() && u.x == tileX && u.y == tileY && u.owner == static_cast<uint8_t>(humanNation)) {
+                if (u.type != 0xFF && !u.isInEuropeOrTransit() && u.x == tileX && u.y == tileY &&
+                    u.owner == static_cast<uint8_t>(humanNation) &&
+                    !UnitActionSystem::isREFUnit(gameState(), u)) {
                     if (gd) {
                         if (MovementSystem::getCarrierUnitIndex(gameState(), *gd, i) >= 0) {
                             continue;
@@ -1005,14 +1007,12 @@ void MapViewportWidget::renderColonyLabels(SDL_Renderer* renderer, FontManager* 
         if (tinyFont) {
             std::string popStr = std::to_string(col.population);
             const int solPct = _gameState ? Colony::getSonsOfLibertyPercent(col, *_gameState) : 0;
-            const bool majorityRebels = (solPct >= 50);
+            const uint8_t popColorIdx = EntityRenderer::getColonyPopulationColorIndex(col, solPct);
 
-            const auto fallbackSdl = _screen.getColor(
-                majorityRebels ? PaletteIndex::SelectionGreen : PaletteIndex::White);
+            const auto fallbackSdl = _screen.getColor(popColorIdx);
             Colonize::RGBA numColor{fallbackSdl.r, fallbackSdl.g, fallbackSdl.b, fallbackSdl.a};
             if (const auto pal = fontManager->getPalette()) {
-                const auto c = pal->getColor(
-                    majorityRebels ? PaletteIndex::SelectionGreen : PaletteIndex::White);
+                const auto c = pal->getColor(popColorIdx);
                 numColor = Colonize::RGBA{c.r, c.g, c.b, 255};
             }
 

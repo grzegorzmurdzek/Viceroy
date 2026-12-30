@@ -1,6 +1,7 @@
 #include "screens/ColonyAdviserScreen.h"
 #include "managers/AssetManager.h"
 #include "models/Colony.h"
+#include "rendering/EntityRenderer.h"
 #include <algorithm>
 #include <cstdio>
 
@@ -77,6 +78,8 @@ void ColonyAdviserScreen::onEnter() {
     if (hasBolivar)
       sol += 20;
     row.solPercent = std::clamp(sol, 0, 100);
+    row.popColorIndex =
+        EntityRenderer::getColonyPopulationColorIndex(col, row.solPercent);
 
     // Building / Construction
     row.buildingName = "(No Production)";
@@ -248,7 +251,6 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
 
   const SDL_Color titleColor = getColor(PaletteIndex::LightBeige);
   const SDL_Color brightYellow = getColor(PaletteIndex::BrightYellow);
-  const SDL_Color textWhite = getColor(PaletteIndex::White);
   const SDL_Color darkRed = getColor(PaletteIndex::DarkRed);
 
   // Title: COLONY ADVISER REPORT (LABELS.TXT 51)
@@ -278,7 +280,8 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
       // 1. Colony Icon & Flag with Population
       drawSprite("ICONS.SS", row.buildingTier, 6, rowY + 1);
       drawSprite("ICONS.SS", flagSprite, 14, rowY - 5);
-      drawTextVirtual(std::to_string(row.population), 21, rowY + 1, textWhite,
+      drawTextVirtual(std::to_string(row.population), 21, rowY + 1,
+                      getColor(row.popColorIndex),
                       FontType::Tiny, TextAlign::Center);
 
       // 2. Colony Name
@@ -313,7 +316,8 @@ void ColonyAdviserScreen::render(SDL_Renderer *renderer) {
       // 1. Colony Icon & Flag with Population
       drawSprite("ICONS.SS", row.buildingTier, 6, rowY + 1);
       drawSprite("ICONS.SS", flagSprite, 14, rowY - 5);
-      drawTextVirtual(std::to_string(row.population), 21, rowY + 1, textWhite,
+      drawTextVirtual(std::to_string(row.population), 21, rowY + 1,
+                      getColor(row.popColorIndex),
                       FontType::Tiny, TextAlign::Center);
 
       // 2. Colony Name

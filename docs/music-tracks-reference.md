@@ -1,6 +1,6 @@
 # Colonization Music Soundtrack Reference
 
-This document provides a comprehensive reference of all **38 musical tracks** (25 jukebox tunes, 7 cutscene/event themes, and 6 national anthems/special cues) in Sid Meier's Colonization (MicroProse, 1994).
+This document provides a comprehensive reference of all **37 musical tracks** (25 jukebox tunes, 6 cutscene/event themes, and 6 national anthems/special cues) in Sid Meier's Colonization (MicroProse, 1994).
 
 Music sequences were arranged and programmed by **Ken Lagace**. They are stored in proprietary tokenized MIDI sequence bytecode within the General MIDI driver file **`GSOUND.COL`** (and `ASOUND.COL` for AdLib/Sound Blaster FM synthesis).
 
@@ -37,43 +37,42 @@ In the game, players can select any of these 25 tunes from the **Music** menu (`
 
 | Dialog Option | Track ID (Hex) | Track ID (Dec) | Track Name | Style / Character |
 |:---:|:---:|:---:|:---|---|
-| `0` | `0x28` | 40 | **Love Forever** | Revolutionary War fife & drum melody |
-| `1` | `0x29` | 41 | **York Fusiliers** | March of the Royal Welch / York Fusiliers |
-| `2` | `0x2a` | 42 | **Washington Artillery March** | Triumphant Continental brass march |
-| `3` | `0x2b` | 43 | **Road to Boston** | Traditional fife and drum battle tune |
-| `4` | `0x2c` | 44 | **Independence Way** | Majestic colonial liberty anthem |
+| `0` (DOS `1`) | `0x29` | 41 | **Love Forever** | Revolutionary War fife & drum melody |
+| `1` (DOS `2`) | `0x2a` | 42 | **York Fusiliers** | March of the Royal Welch / York Fusiliers |
+| `2` (DOS `3`) | `0x2b` | 43 | **Washington Artillery March** | Triumphant Continental brass march |
+| `3` (DOS `4`) | `0x2c` | 44 | **Road to Boston** | Traditional fife and drum battle tune |
+| `4` (DOS `5`) | `0x2d` | 45 | **Independence Way** | Majestic colonial liberty anthem |
 
 ### Military Tunes (`@PICKMILITARY`, 4 Tracks)
 
 | Dialog Option | Track ID (Hex) | Track ID (Dec) | Track Name | Style / Character |
 |:---:|:---:|:---:|:---|---|
-| `0` | `0x2d` | 45 | **The Reveille** | Morning military trumpet call & snare march |
-| `1` | `0x2e` | 46 | **Successful Campaign** | Energetic post-battle victory march |
-| `2` | `0x2f` | 47 | **Morelli's Lesson** | Classical military fife lesson |
-| `3` | `0x30` | 48 | **To Arms** | Urgency muster call to colonial militia |
+| `0` (DOS `1`) | `0x2e` | 46 | **The Reveille** | Morning military trumpet call & snare march |
+| `1` (DOS `2`) | `0x2f` | 47 | **Successful Campaign** | Energetic post-battle victory march |
+| `2` (DOS `3`) | `0x30` | 48 | **Morelli's Lesson** | Classical military fife lesson |
+| `3` (DOS `4`) | `0x31` | 49 | **To Arms** | Urgency muster call to colonial militia |
 
 ### Indian Tunes (`@PICKINDIAN`, 4 Tracks)
 
 | Dialog Option | Track ID (Hex) | Track ID (Dec) | Track Name | Style / Character |
 |:---:|:---:|:---:|:---|---|
-| `0` | `0x31` | 49 | **Indian Victory** | Ceremonial Native American victory drums & flute |
-| `1` | `0x32` | 50 | **Natives** | Ambient indigenous tribal flute & percussion |
-| `2` | `0x33` | 51 | **Tenochtitlan** | Mesoamerican Aztec rhythmic melody |
-| `3` | `0x35` | 53 | **Pizarro at Cuzco** | Incan panpipe & Andean rhythmic tune |
+| `0` (DOS `1`) | `0x32` | 50 | **Indian Victory** | Ceremonial Native American victory drums & flute |
+| `1` (DOS `2`) | `0x33` | 51 | **Natives** | Ambient indigenous tribal flute & percussion (Main Menu `0x75378` & woodland tribes) |
+| `2` (DOS `3`) | `0x35` | 53 | **Tenochtitlan** | Mesoamerican Aztec rhythmic melody (Meeting the Aztecs, `0x56a56` cue 6) |
+| `3` (DOS `4`) | `0x36` | 54 | **Pizarro at Cuzco** | Incan panpipe (`GM 75`) & Andean rhythmic tune (Meeting the Incas, `0x56a4a` cue 7) |
 
 > [!NOTE]
-> In `VICEROY.EXE` routine `0x233F0` (`@PICKINDIAN` handler), the game checks if the selected option index is > 2; if so, it increments the index before adding `0x31` (`cmp ax, 2; jle LAB; inc ax; LAB: add ax, 0x31`). Hence, option 3 dispatches to `4 + 0x31 = 0x35` (**Pizarro at Cuzco**). Track `0x34` is skipped by the menu because it is reserved for the Opening Voyage intro theme!
+> `VICEROY.EXE` dialog routine `1810:0x3fe` returns **1-based** option indices (`0` = cancelled, `1..N` = options). In `0x233c0` (`@PICKINDEPENDENCE`), options `1..5` add `0x28` (`0x29..0x2d`); in `0x233d8` (`@PICKMILITARY`), options `1..4` add `0x2d` (`0x2e..0x31`); in `0x233ee` (`@PICKINDIAN`), options `1..4` increment if `> 2` (`cmp ax, 2; jle LAB; inc ax`) before adding `0x31`, mapping to `0x32`, `0x33`, `0x35`, and `0x36` (skipping `0x34`, the Opening Voyage intro theme). Track `0x28` in `GSOUND.COL` is an internal alias of `0x2b`.
 
 ---
 
-## 2. Cutscenes, Animations & Event Themes (0x34, 0x36, 0x37, 0x3C..0x3F)
+## 2. Cutscenes, Animations & Event Themes (0x34, 0x37, 0x3C..0x3F)
 
-These tracks complete the continuous 32-track soundtrack block (`0x20`–`0x3F`) in `GSOUND.COL`. They are triggered during key game events, discoveries, and standalone executables:
+These tracks complete the continuous soundtrack block (`0x20`–`0x3F`) in `GSOUND.COL`. They are triggered during key game events, discoveries, and standalone executables:
 
 | Track ID (Hex) | Track ID (Dec) | Associated Executable / Screen / Event | Musical Description |
 |:---:|:---:|:---|---|
 | `0x34` | 52 | `OPENING.EXE` (`0x01BD8`) / `OpeningCinematicScreen` | **Opening Voyage Theme** (8-voice polyphonic orchestral transatlantic voyage) |
-| `0x36` | 54 | `VICEROY.EXE` | **The Friar and the Nun** (Traditional 17th-century Playford country dance) |
 | `0x37` | 55 | `VICEROY.EXE` (`0x6153D` `LOSTCITY` rumor 1) | **The Fountain of Youth** (Playford country dance discovery stinger) |
 | `0x3c` | 60 | `VICEROY.EXE` (`0x61556` `LOSTCITY` rumor 2) | **Holy City Chime** (Sacred burial mounds / ambient holy bells) |
 | `0x3d` | 61 | `CLOSING.EXE` (`0x01043`) / `ClosingCelebrationScreen` | **Victory Celebration** (Triumphant 6-voice Revolution victory parade) |

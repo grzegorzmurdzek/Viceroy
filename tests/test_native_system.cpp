@@ -1,8 +1,11 @@
 #include "game/NativeSystem.h"
+#include "game/CongressSystem.h"
+#include "game/ExplorationSystem.h"
 #include "game/MovementSystem.h"
 #include "game/TurnSystem.h"
 #include "game/GameState.h"
 #include "game/SaveGameLoader.h"
+#include "game/ai/AITurnManager.h"
 #include "rendering/EntityRenderer.h"
 #include "rendering/DialogRenderer.h"
 #include "rendering/LabelManager.h"
@@ -1209,6 +1212,159 @@ void testDosNativeTradePricingAlgorithm() {
     std::cout << "[PASS] testDosNativeTradePricingAlgorithm\n";
 }
 
+void testRumorAlarmIsolatedPerTribe() {
+    GameState state;
+    for (int t = 0; t < Colonize::NUM_INDIAN_NATIONS; ++t) {
+        for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+            state.getIndianRelations(t)->aggr[n].aggr = 5;
+        }
+    }
+
+    // Tribe 3 (Iroquois, owner 7) village near the rumor at (20, 20)
+    Colonize::TribeData vNear{};
+    vNear.x = 22;
+    vNear.y = 20;
+    vNear.nation = 7; // Tribe 3
+    vNear.population = 3;
+    state.getTribes().push_back(vNear);
+
+    // Tribe 4 (Cherokee, owner 8) village also within distance 12 of (20, 20), but farther than vNear
+    Colonize::TribeData vOtherNearby{};
+    vOtherNearby.x = 26;
+    vOtherNearby.y = 20;
+    vOtherNearby.nation = 8; // Tribe 4
+    vOtherNearby.population = 3;
+    state.getTribes().push_back(vOtherNearby);
+
+    // Tribe 0 (Inca, owner 4) distant village
+    Colonize::TribeData vFar{};
+    vFar.x = 5;
+    vFar.y = 5;
+    vFar.nation = 4; // Tribe 0
+    vFar.population = 4;
+    state.getTribes().push_back(vFar);
+
+    ExplorationSystem::escalateIndianAlarm(state, 0, 30, 20, 20);
+
+    // Only Tribe 3's aggression toward nation 0 should increase
+    assert(state.getIndianRelations(3)->aggr[0].aggr == 35);
+    assert(state.getIndianRelations(3)->aggr[1].aggr == 5);
+    for (int t = 0; t < Colonize::NUM_INDIAN_NATIONS; ++t) {
+        if (t == 3) continue;
+        assert(state.getIndianRelations(t)->aggr[0].aggr == 5);
+    }
+
+    // Only Tribe 3's nearby village alarm should increase; other tribes remain 0
+    assert(state.getTribes()[0].alarm[0] >= 1);
+    assert(state.getTribes()[0].alarm[1] == 0);
+    assert(state.getTribes()[1].alarm[0] == 0);
+    assert(state.getTribes()[2].alarm[0] == 0);
+
+    std::cout << "[PASS] testRumorAlarmIsolatedPerTribe\n";
+}
+
+void testPocahontasResetsAndHalvesAlarm() {
+    Colonize::GameData gd;
+    assert(gd.load(ViceroyTest::getAssetsDir().string()));
+
+    GameState state;
+    state.setGameData(&gd);
+    for (int n = 0; n < Colonize::NUM_NATIONS; ++n) {
+        state.setPlayerControl(n, n == 0 ? Colonize::PlayerControl::Human : Colonize::PlayerControl::AI);
+    }
+    state.setDifficulty(Colonize::Difficulty::Conquistador);
+
+    // Paint land continent 1 around (20, 20)
+    for (int y = 14; y <= 26; ++y) {
+        for (int x = 14; x <= 26; ++x) {
+            auto t0 = state.getTile(0, x, y);
+            t0.full = 2; // Grassland
+            state.setTile(0, x, y, t0);
+            auto t2 = state.getTile(2, x, y);
+            t2.full = 1; // Continent 1
+            state.setTile(2, x, y, t2);
+        }
+    }
+
+    // Seed high tension, grudge, and village alarm for nations 0 and 1
+    for (int t = 0; t < Colonize::NUM_INDIAN_NATIONS; ++t) {
+        auto* rel = state.getIndianRelations(t);
+        rel->level = 1;
+        rel->aggr[0].aggr = 80;
+        rel->aggr[0].aggrHigh = 2;
+        rel->tensionAccumulator[0] = 6;
+        rel->aggr[1].aggr = 70;
+        rel->aggr[1].aggrHigh = 1;
+        rel->tensionAccumulator[1] = 5;
+        rel->aiFlags |= Colonize::kIndianAiFlagGrudge;
+    }
+
+    Colonize::TribeData v{};
+    v.x = 20;
+    v.y = 20;
+    v.nation = 7; // Tribe 3 (Iroquois)
+    v.population = 3;
+    v.mission = -1;
+    v.alarm[0] = 75;
+    v.alarm[1] = 60;
+    state.getTribes().push_back(v);
+
+    // Place a nearby English colony within claimRadius + 1 (distance 2)
+    Colonize::ColonyData col{};
+    col.x = 22;
+    col.y = 20;
+    col.nation = 0;
+    col.population = 2;
+    state.getColonies().push_back(col);
+
+    AI::AITurnManager aiMgr;
+    aiMgr.initializeDefaults(state, gd);
+    assert(aiMgr.getBlackboard().tribes[3].hasGrudge[0]);
+    assert(aiMgr.getBlackboard().tribes[3].alarmTowardNation[0] == 75);
+
+    // Elect Pocahontas for England (nation 0)
+    CongressSystem::electFather(state, Colonize::Nation::English,
+                                Colonize::FoundingFatherId::Pocahontas, gd);
+
+    // 1. Immediate reset clears all tension/grudge/alarm fields for nation 0 only
+    for (int t = 0; t < Colonize::NUM_INDIAN_NATIONS; ++t) {
+        const auto* rel = state.getIndianRelations(t);
+        assert(rel->aggr[0].aggr == 0);
+        assert(rel->aggr[0].aggrHigh == 0);
+        assert(rel->tensionAccumulator[0] == 0);
+        assert((rel->aiFlags & Colonize::kIndianAiFlagGrudge) == 0);
+        // Rival nation 1 remains untouched
+        assert(rel->aggr[1].aggr == 70);
+        assert(rel->aggr[1].aggrHigh == 1);
+        assert(rel->tensionAccumulator[1] == 5);
+    }
+    assert(state.getTribes()[0].alarm[0] == 0);
+    assert(state.getTribes()[0].alarm[1] == 60);
+
+    // 2. Subsequent AI native turn halves border encroachment alarm and clears blackboard grudge
+    aiMgr.executeNativeTribeTurn(state, gd, 3);
+    assert(!aiMgr.getBlackboard().tribes[3].hasGrudge[0]);
+    assert(state.getTribes()[0].alarm[0] == 0);
+    assert(NativeSystem::getAttitude(state, 7, 0) == TribalAttitude::Content);
+
+    // 3. Exploration rumor escalation is halved for Pocahontas owner (30 -> 15)
+    ExplorationSystem::escalateIndianAlarm(state, 0, 30, 20, 20);
+    assert(state.getIndianRelations(3)->aggr[0].aggr == 15);
+
+    // 4. Demand tribute village alarm increase is halved for Pocahontas owner (+20 -> +10)
+    state.getTribes()[0].alarm[0] = 0;
+    Colonize::UnitData soldier{};
+    soldier.type = static_cast<uint8_t>(Colonize::UnitType::Soldier);
+    soldier.owner = 0;
+    soldier.x = 20;
+    soldier.y = 20;
+    int soldierIdx = state.addUnit(soldier);
+    NativeSystem::resolveDemandTribute(state, gd, soldierIdx, 0);
+    assert(state.getTribes()[0].alarm[0] == 10);
+
+    std::cout << "[PASS] testPocahontasResetsAndHalvesAlarm\n";
+}
+
 int main() {
     std::cout << "--- NativeSystem Unit Tests (Epic 5) ---\n";
     testTribalAttitudeAndPortraits();
@@ -1227,6 +1383,8 @@ int main() {
     testExecuteBuyRejectsPassengerFullShip();
     testMissionaryActionsAndSection8BadgeOffsets();
     testDosNativeTradePricingAlgorithm();
+    testRumorAlarmIsolatedPerTribe();
+    testPocahontasResetsAndHalvesAlarm();
     std::cout << "All NativeSystem tests PASSED successfully!\n";
     return 0;
 }

@@ -684,12 +684,14 @@ void test_builtin_extensions_viceroy_options() {
   assert(gd.load(assetsDir, opts));
 
   // Verify extensions/LABELS.TXT.EXT appends "Pacific" at @MISC[221],
-  // "Waiting for your turn" at @MISC[222], and "(Press space to skip)" at @MISC[223]
+  // "Waiting for your turn" at @MISC[222], "(Press space to skip)" at @MISC[223],
+  // and "Unarmed" at @MISC[224]
   Viceroy::LabelManager lm;
   lm.loadFromTextFile(gd.getLabels());
   assert(lm.getMiscLabel(221) == "Pacific");
   assert(lm.getMiscLabel(222) == "Waiting for your turn");
   assert(lm.getMiscLabel(223) == "(Press space to skip)");
+  assert(lm.getMiscLabel(224) == "Unarmed");
   assert(Viceroy::SidePanelWidget::getWaitingForTurnLabel(&lm, &gd) ==
          "Waiting for your turn");
   assert(Viceroy::SidePanelWidget::getPressSpaceToSkipLabel(&lm, &gd) ==

@@ -843,6 +843,7 @@ void NewGameScreen::completeSetup() {
     
     // Push the game screen - it takes ownership of the game state
     _pendingGameScreen = std::make_unique<GameScreen>(std::move(gameState));
+    _pendingGameScreen->setShowNewGameKingAudience(true);
 }
 
 ScreenResult NewGameScreen::handleEvent(const SDL_Event& event) {

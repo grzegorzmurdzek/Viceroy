@@ -102,7 +102,9 @@ void emitAIMoveEvent(
     int unitIndex,
     int fromX, int fromY,
     int toX, int toY,
-    bool isCombat
+    bool isCombat,
+    const CombatOdds* combatOdds = nullptr,
+    const Colonize::UnitData* defenderSnapshot = nullptr
 );
 
 bool isValidDisembarkLandTile(
@@ -363,7 +365,9 @@ void emitAIMoveEvent(
     int unitIndex,
     int fromX, int fromY,
     int toX, int toY,
-    bool isCombat
+    bool isCombat,
+    const CombatOdds* combatOdds,
+    const Colonize::UnitData* defenderSnapshot
 ) {
     AIMoveEvent ev;
     ev.owner = snapshot.owner;
@@ -375,7 +379,22 @@ void emitAIMoveEvent(
     ev.aiOrder = snapshot.order;
     ev.unitSnapshot = snapshot;
     ev.isCombat = isCombat;
-    ev.visibleToHuman = AITurnManager::isForeignMoveVisibleToPlayer(
+    if (combatOdds) {
+        ev.combatOdds = *combatOdds;
+        const int humanNation = ctx.state.getHumanPlayerIndex();
+        if (humanNation >= 0 && humanNation < Colonize::NUM_NATIONS &&
+            static_cast<int>(combatOdds->defenderOwner) == humanNation) {
+            const bool defenderIsREF =
+                (defenderSnapshot != nullptr) &&
+                UnitActionSystem::isREFUnit(ctx.state, *defenderSnapshot);
+            ev.involvesHumanDefender = !defenderIsREF;
+        }
+    }
+    if (defenderSnapshot) {
+        ev.defenderSnapshot = *defenderSnapshot;
+        ev.hasDefenderSnapshot = true;
+    }
+    ev.visibleToHuman = ev.involvesHumanDefender || AITurnManager::isForeignMoveVisibleToPlayer(
         ctx.state, snapshot.owner, fromX, fromY, toX, toY, isCombat, ctx.cheatMapRevealed);
     ctx.report.visibleMoves.push_back(ev);
     ctx.eventSink.onAIMove(ev);
@@ -456,13 +475,21 @@ bool executeMoveStep(
             !isToryUnit(ctx.state, *u)) {
             return false; // Do not blindly break peace during generic movement
         }
+        int defIdx = CombatSystem::findStrongestDefender(
+            ctx.state, ctx.gameData, nextX, nextY, unitIndex);
+        if (defIdx < 0 && intent.targetColonyIndex < 0 && intent.targetVillageIndex < 0) {
+            return false;
+        }
+        const Colonize::UnitData* defUnitPtr = (defIdx >= 0) ? ctx.state.getUnit(defIdx) : nullptr;
+        const Colonize::UnitData defSnap = defUnitPtr ? *defUnitPtr : Colonize::UnitData{};
         auto odds = CombatSystem::calculateCombatOdds(
             ctx.state, ctx.gameData, unitIndex,
-            intent.targetUnitIndex, intent.targetColonyIndex, intent.targetVillageIndex);
+            defIdx, intent.targetColonyIndex, intent.targetVillageIndex);
         const bool attackerWins = (ctx.rng.nextDouble() < odds.attackerWinProbability);
         auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds, attackerWins);
         ++ctx.report.battlesInitiated;
-        emitAIMoveEvent(ctx, preMoveSnap, unitIndex, fromX, fromY, nextX, nextY, true);
+        emitAIMoveEvent(ctx, preMoveSnap, unitIndex, fromX, fromY, nextX, nextY, true,
+                        &odds, defUnitPtr ? &defSnap : nullptr);
         if (outRemovedAtOrBeforeCount) {
             *outRemovedAtOrBeforeCount = cres.removedAtOrBeforeAttacker;
         }
@@ -666,6 +693,8 @@ void ClassicUnitTactics::analyzeContinentsAndGoals(
             const auto& u = ctx.state.getUnits()[ui];
             if (isUnitDeadOrRemoved(u) || u.isInEuropeOrTransit()) continue;
             if (MovementSystem::isNavalUnit(ctx.gameData, u.type)) continue;
+            if (MovementSystem::isWaterTile(ctx.state, u.x, u.y) ||
+                MovementSystem::getCarrierUnitIndex(ctx.state, ctx.gameData, ui) >= 0) continue;
             if (ctx.blackboard.getContinentId(u.x, u.y) != cid) continue;
 
             int str = estimateUnitCombatStrength(ctx.gameData, u);
@@ -989,7 +1018,9 @@ bool ClassicUnitTactics::stepSingleUnit(
             auto* targetCol = ctx.state.getColony(bestColIdx);
             if (!targetCol) return false;
             if (ux == targetCol->x && uy == targetCol->y) {
-                if (Colony::addUnitToColony(*targetCol, ctx.state, unitIndex) >= 0) {
+                const int newCitizenIdx = Colony::addUnitToColony(*targetCol, ctx.state, unitIndex);
+                if (newCitizenIdx >= 0) {
+                    Colony::autoAssignCitizen(*targetCol, newCitizenIdx, ctx.state, &ctx.gameData);
                     if (outRemovedAtOrBeforeCount) *outRemovedAtOrBeforeCount = 1;
                     return true;
                 }
@@ -1523,17 +1554,33 @@ bool ClassicUnitTactics::stepSingleUnit(
     if (isAdjacent(ux, uy, gx, gy)) {
         auto intent = CombatSystem::checkCombatIntent(ctx.state, ctx.gameData, unitIndex, gx, gy);
         if (isHostileIntent(intent.status)) {
-            auto odds = CombatSystem::calculateCombatOdds(
-                ctx.state, ctx.gameData, unitIndex,
-                intent.targetUnitIndex, intent.targetColonyIndex, intent.targetVillageIndex);
-            if (odds.attackerWinPercent >= 35 || u->order == kOrderAI14) {
-                const bool attackerWins = (ctx.rng.nextDouble() < odds.attackerWinProbability);
-                auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds, attackerWins);
-                ++ctx.report.battlesInitiated;
-                if (outRemovedAtOrBeforeCount) {
-                    *outRemovedAtOrBeforeCount = cres.removedAtOrBeforeAttacker;
+            const uint8_t attackerOrder = u->order;
+            const Colonize::UnitData atkSnap = *u;
+            // Preview defender without triggering Paul Revere before the AI commits to attacking
+            int previewDefIdx = CombatSystem::findStrongestDefender(
+                ctx.state, ctx.gameData, gx, gy, unitIndex, /*allowPaulRevereMuster=*/false);
+            if (previewDefIdx >= 0 || intent.targetColonyIndex >= 0 || intent.targetVillageIndex >= 0) {
+                auto previewOdds = CombatSystem::calculateCombatOdds(
+                    ctx.state, ctx.gameData, unitIndex,
+                    previewDefIdx, intent.targetColonyIndex, intent.targetVillageIndex);
+                if (previewOdds.attackerWinPercent >= 35 || attackerOrder == kOrderAI14) {
+                    int defIdx = CombatSystem::findStrongestDefender(
+                        ctx.state, ctx.gameData, gx, gy, unitIndex, /*allowPaulRevereMuster=*/true);
+                    const Colonize::UnitData* defUnitPtr = (defIdx >= 0) ? ctx.state.getUnit(defIdx) : nullptr;
+                    const Colonize::UnitData defSnap = defUnitPtr ? *defUnitPtr : Colonize::UnitData{};
+                    auto odds = CombatSystem::calculateCombatOdds(
+                        ctx.state, ctx.gameData, unitIndex,
+                        defIdx, intent.targetColonyIndex, intent.targetVillageIndex);
+                    const bool attackerWins = (ctx.rng.nextDouble() < odds.attackerWinProbability);
+                    auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds, attackerWins);
+                    ++ctx.report.battlesInitiated;
+                    emitAIMoveEvent(ctx, atkSnap, unitIndex, ux, uy, gx, gy, true,
+                                    &odds, defUnitPtr ? &defSnap : nullptr);
+                    if (outRemovedAtOrBeforeCount) {
+                        *outRemovedAtOrBeforeCount = cres.removedAtOrBeforeAttacker;
+                    }
+                    return false;
                 }
-                return false;
             }
         }
     }
@@ -1709,12 +1756,15 @@ void ClassicUnitTactics::executeREFInvasion(AIContext& ctx) {
                 int colIdx = ctx.state.getColonyIndexAt(tx, ty);
                 if (defIdx >= 0 || colIdx >= 0) {
                     const Colonize::UnitData atkSnap = units[i];
+                    const Colonize::UnitData* defUnitPtr = (defIdx >= 0) ? ctx.state.getUnit(defIdx) : nullptr;
+                    const Colonize::UnitData defSnap = defUnitPtr ? *defUnitPtr : Colonize::UnitData{};
                     auto odds = CombatSystem::calculateCombatOdds(
                         ctx.state, ctx.gameData, static_cast<int>(i), defIdx, colIdx, -1);
                     const bool attackerWins = (ctx.rng.nextDouble() < odds.attackerWinProbability);
                     auto cres = CombatSystem::resolveCombat(ctx.state, ctx.gameData, odds, attackerWins);
                     ++ctx.report.battlesInitiated;
-                    emitAIMoveEvent(ctx, atkSnap, static_cast<int>(i), curX, curY, tx, ty, true);
+                    emitAIMoveEvent(ctx, atkSnap, static_cast<int>(i), curX, curY, tx, ty, true,
+                                    &odds, defUnitPtr ? &defSnap : nullptr);
                     removedAtOrBeforeCount = cres.removedAtOrBeforeAttacker;
                 }
                 break;

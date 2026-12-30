@@ -77,6 +77,7 @@ public:
     void render(SDL_Renderer* renderer) override;
     bool isResponsiveFullWindow() const override { return true; }
     bool wantsTextInput() const override { return _activeDialog && _activeDialog->hasFocusedTextInput(); }
+    void setShowNewGameKingAudience(bool show) { _showNewGameKingAudience = show; }
     
     /**
      * Get the current game state.
@@ -238,6 +239,7 @@ private:
         bool pendingBombardment = false;
         CombatResult pendingBombardResult;
         std::optional<WoodcutEvent> pendingWoodcut;
+        int pendingMetEuropeanNation = -1;
         std::vector<int> pendingNativeContacts;
 
         bool isActive() const { return phase != Phase::None; }
@@ -291,6 +293,11 @@ private:
     void applyAIPlaybackMoveUpdate(int idx, const AI::AIMoveEvent& moveEv);
     void cancelAITurnPhase();
     void skipAITurnAnimations();
+
+    void startMercenaryDeliveryAnimation(const MercenaryDeliveryResult& result, uint8_t nation);
+    void updateMercenaryDeliveryAnimation(float deltaTime);
+    void finishMercenaryDeliveryAnimation(bool continueTurnAlerts);
+    void cancelMercenaryDeliveryAnimation();
     void focusNextMovableUnit();
     void advanceFocusAfterVillageAction();
     void setAwaitingEndOfTurn(bool awaiting);
@@ -329,6 +336,7 @@ private:
     void promptIndianAttackDialog(int unitIndex, int targetX, int targetY, const CombatIntent& intent);
     void executeCombatEncounter(int activeUnit, int targetX, int targetY, const CombatIntent& intent);
     void promptCombatAnalysisDialog(int activeUnit, int targetX, int targetY, const CombatOdds& odds, const CombatIntent& intent);
+    void promptAICombatAnalysisDialog(const AI::AIMoveEvent& moveEv, std::function<void()> onDismiss);
     void promptPickCargoDialog(const CombatResult& result);
     void resolveAndAnimateCombat(int attackerUnitIndex, int targetX, int targetY, const CombatOdds& odds);
     void startCombatAnimation(int attackerUnitIndex, int fromX, int fromY, int targetX, int targetY, const CombatResult& result);
@@ -356,6 +364,10 @@ private:
     int _activeCombatAttackerIndex = -1;
     int _activeCombatTargetX = -1;
     int _activeCombatTargetY = -1;
+    bool _activeCombatIsAIAttack = false;
+    std::optional<Colonize::UnitData> _activeCombatAttackerSnapshot;
+    std::optional<Colonize::UnitData> _activeCombatDefenderSnapshot;
+    std::function<void()> _activeCombatOnDismiss;
     UnitRenderer _unitRenderer;
     MapViewportWidget _mapViewport;
     SidePanelWidget _sidePanel;
@@ -409,8 +421,33 @@ private:
         float duration = kUnitMoveTranslationDurationSec;
     };
 
+    struct MercenaryDeliveryAnimState {
+        enum class Phase {
+            None,
+            WaitingForDialog,
+            Disembarking,
+            ShipDeparting
+        };
+
+        bool active = false;
+        Phase phase = Phase::None;
+        int shipRenderIdx = -1;
+        int shipX = -1;
+        int shipY = -1;
+        int colonyX = -1;
+        int colonyY = -1;
+        int departX = -1;
+        int departY = -1;
+        std::deque<int> pendingLandUnits;
+        int currentUnitIdx = -1;
+        float elapsed = 0.0f;
+        float duration = kUnitMoveTranslationDurationSec;
+        std::vector<Colonize::UnitData> renderUnits;
+    };
+
     UnitMoveAnimation _moveAnim;
     AIPlaybackState _aiPlayback;
+    MercenaryDeliveryAnimState _mercDeliveryAnim;
     std::vector<TurnAlert> _turnAlerts;
     std::optional<TurnAlert> _currentTurnAlert;
     std::unique_ptr<AI::AITurnManager> _aiTurnManager;
@@ -423,6 +460,7 @@ private:
     bool _canAutoEndTurn = false;
     bool _awaitingEndOfTurn = false;
     bool _preserveActiveFocusOnResume = false;
+    bool _showNewGameKingAudience = false;
     bool _shouldExitApp = false;
 };
 

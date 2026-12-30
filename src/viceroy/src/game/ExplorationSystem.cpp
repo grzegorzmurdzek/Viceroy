@@ -1,5 +1,6 @@
 #include "ExplorationSystem.h"
 #include "FogOfWarSystem.h"
+#include "NativeSystem.h"
 #include "UnitActionSystem.h"
 #include "colonize/Map.h"
 #include "colonize/SaveGame.h"
@@ -51,22 +52,39 @@ bool ExplorationSystem::hasRumorAt(const GameState& state, int x, int y) {
 
 namespace {
 
-std::string findNearestTribeName(const GameState& state, const Colonize::GameData& gameData, int x, int y) {
+int findNearestTribeIndex(const GameState& state, int x, int y) {
+    if (x < 0 || y < 0) {
+        return -1;
+    }
     int bestDistSq = 999999;
-    std::string bestName = "Indian";
-    for (const auto& tr : state.getTribes()) {
-        int dx = static_cast<int>(tr.x) - x;
-        int dy = static_cast<int>(tr.y) - y;
-        int distSq = dx * dx + dy * dy;
-        if (distSq < bestDistSq) {
-            bestDistSq = distSq;
-            int typeIdx = (tr.nation >= 4 && tr.nation < 12) ? (tr.nation - 4) : static_cast<int>(tr.nation);
-            if (typeIdx >= 0 && typeIdx < static_cast<int>(gameData.getTribes().size())) {
-                bestName = gameData.getTribes()[typeIdx].singularName;
+    int bestTribeIdx = -1;
+    const auto scan = [&](bool requireLiving) {
+        for (const auto& tr : state.getTribes()) {
+            if (requireLiving && tr.population == 0) {
+                continue;
+            }
+            const int dx = static_cast<int>(tr.x) - x;
+            const int dy = static_cast<int>(tr.y) - y;
+            const int distSq = dx * dx + dy * dy;
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
+                bestTribeIdx = static_cast<int>(NativeSystem::getNormalizedNation(tr.nation));
             }
         }
+    };
+    scan(true);
+    if (bestTribeIdx < 0) {
+        scan(false);
     }
-    return bestName;
+    return bestTribeIdx;
+}
+
+std::string findNearestTribeName(const GameState& state, const Colonize::GameData& gameData, int x, int y) {
+    const int typeIdx = findNearestTribeIndex(state, x, y);
+    if (typeIdx >= 0 && typeIdx < static_cast<int>(gameData.getTribes().size())) {
+        return gameData.getTribes()[typeIdx].singularName;
+    }
+    return "Indian";
 }
 
 std::string getNationName(const Colonize::GameData& gameData, int nation) {
@@ -93,19 +111,30 @@ void ExplorationSystem::escalateIndianAlarm(
     int tileX,
     int tileY
 ) {
-    int clampedNation = std::clamp(nation, 0, 3);
-    for (auto& rel : state.getIndianRelations()) {
-        int cur = rel.aggr[clampedNation].aggr;
-        rel.aggr[clampedNation].aggr = static_cast<uint8_t>(std::min(255, cur + amount));
+    const int clampedNation = std::clamp(nation, 0, Colonize::NUM_NATIONS - 1);
+    const int targetTribeIdx = findNearestTribeIndex(state, tileX, tileY);
+    if (targetTribeIdx < 0 || targetTribeIdx >= Colonize::NUM_INDIAN_NATIONS) {
+        return;
     }
+
+    const int effectiveAmount =
+        state.hasFoundingFather(static_cast<uint8_t>(clampedNation),
+                                Colonize::FoundingFatherId::Pocahontas)
+            ? (amount / 2)
+            : amount;
+
+    if (auto* rel = state.getIndianRelations(targetTribeIdx)) {
+        const int cur = rel->aggr[clampedNation].aggr;
+        rel->aggr[clampedNation].aggr = static_cast<uint8_t>(std::min(255, cur + effectiveAmount));
+    }
+
     for (auto& tr : state.getTribes()) {
-        if (tileX >= 0 && tileY >= 0) {
-            int dx = static_cast<int>(tr.x) - tileX;
-            int dy = static_cast<int>(tr.y) - tileY;
-            if (dx * dx + dy * dy <= 144) {
-                tr.alarm[clampedNation] = std::max<int16_t>(tr.alarm[clampedNation], 1);
-            }
-        } else {
+        if (static_cast<int>(NativeSystem::getNormalizedNation(tr.nation)) != targetTribeIdx) {
+            continue;
+        }
+        const int dx = static_cast<int>(tr.x) - tileX;
+        const int dy = static_cast<int>(tr.y) - tileY;
+        if (dx * dx + dy * dy <= 144) {
             tr.alarm[clampedNation] = std::max<int16_t>(tr.alarm[clampedNation], 1);
         }
     }

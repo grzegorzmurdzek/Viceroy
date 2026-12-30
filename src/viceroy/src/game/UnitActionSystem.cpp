@@ -123,10 +123,17 @@ bool UnitActionSystem::isREFUnit(
         t == Colonize::UnitType::ToryCavalry) {
         return true;
     }
-    if (state.isRevolution() &&
-        (t == Colonize::UnitType::Artillery || t == Colonize::UnitType::ManOWar) &&
-        unit.royalFlags != 0) {
-        return true;
+    if (state.isRevolution()) {
+        const int16_t refNation = state.getHeader().kingRefNation;
+        if (refNation >= 0 && refNation < Colonize::NUM_NATIONS &&
+            state.getPlayerControl(refNation) == Colonize::PlayerControl::Withdrawn &&
+            unit.owner == static_cast<uint8_t>(refNation)) {
+            return true;
+        }
+        if ((t == Colonize::UnitType::Artillery || t == Colonize::UnitType::ManOWar) &&
+            unit.royalFlags != 0) {
+            return true;
+        }
     }
     return false;
 }
@@ -618,7 +625,7 @@ int UnitActionSystem::executeFoundColony(
     GameState& state,
     int unitIndex,
     const std::string& colonyName,
-    const Colonize::GameData* /*gameData*/
+    const Colonize::GameData* gameData
 ) {
     if (!state.canCreateColony()) {
         return -1;
@@ -721,7 +728,7 @@ int UnitActionSystem::executeFoundColony(
     }
 
     // Automatically assign founding colonist to a role in the colony
-    Colony::autoAssignFoundingCitizen(col, state, state.getGameData());
+    Colony::autoAssignFoundingCitizen(col, state, gameData ? gameData : state.getGameData());
 
     int newIdx = state.addColony(col);
     return newIdx;

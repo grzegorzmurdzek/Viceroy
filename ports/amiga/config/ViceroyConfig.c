@@ -6,6 +6,7 @@
 #include <libraries/gadtools.h>
 #include <libraries/asl.h>
 #include <dos/dostags.h>
+#include <graphics/displayinfo.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
@@ -26,6 +27,7 @@ char *__stdiowin = (char *)"NIL:";
 #else
 #define CFG "PROGDIR:viceroy-amiga.cfg"
 #endif
+#define CFG_NEW CFG ".new"
 
 struct IntuitionBase *IntuitionBase;
 struct GfxBase *GfxBase;
@@ -53,6 +55,7 @@ enum { MSG_ASSETS, MSG_CHOOSE, MSG_SCREEN, MSG_MODE, MSG_SIZE, MSG_AUDIO, MSG_MU
        MSG_WINDOWS, MSG_WINDOWS_ONE, MSG_WINDOWS_WB, MSG_WINDOWS_SCREEN, MSG_BACKDROP, MSG_NO_BACKDROP,
        MSG_MOS_WINDOWS_WB, MSG_MOS_WINDOWS_SCREEN,
        MSG_MOS_BACKDROP, MSG_MOS_NO_BACKDROP,
+       MSG_SMALL_MODE,
        MSG_COUNT };
 
 static const char *english[MSG_COUNT] = {
@@ -69,7 +72,8 @@ static const char *english[MSG_COUNT] = {
     "Amiga original",
     "There is no Background.pik in the Amiga original drawer.\nThe screen will be plain.",
     "MorphOS windows on Ambient", "MorphOS windows, own screen", "Screen backdrop",
-    "There is no Background.pik in the screen backdrop drawer.\nThe screen will be plain."
+    "There is no Background.pik in the screen backdrop drawer.\nThe screen will be plain.",
+    "The selected screen mode is smaller than the picture.\nPart of the picture will not be visible."
 };
 
 static struct Catalog *catalog;
@@ -96,7 +100,7 @@ static STRPTR screen_labels[3], music_labels[3];
 static STRPTR size_labels[]   = { (STRPTR)"320x200", (STRPTR)"640x400", (STRPTR)"960x600", NULL };
 static STRPTR audio_labels[]  = { (STRPTR)"Paula", (STRPTR)"AHI", NULL };
 static STRPTR field_labels[4], fonts_labels[3], windows_labels[4];
-static const int size_values[] = { 320, 640, 960 };
+static const int size_values[] = { 320, 640, 960 }, size_heights[] = { 200, 400, 600 };
 
 static struct Window *win;
 static struct Gadget *gad[G_COUNT], *glist;
@@ -158,9 +162,19 @@ static int has_backdrop(void)
            exists(backdrop, "data/Exe/Background.pik");
 }
 
+/* the picture does not fit on a screen of the selected mode */
+static int mode_too_small(void)
+{
+    struct DimensionInfo dims;
+    if (!GetDisplayInfoData(NULL, (APTR)&dims, sizeof(dims), DTAG_DIMS, modeid)) return 0;
+    return dims.Nominal.MaxX - dims.Nominal.MinX + 1 < size_values[size] ||
+           dims.Nominal.MaxY - dims.Nominal.MinY + 1 < size_heights[size];
+}
+
 static int save(void)
 {
     FILE *f;
+    int ok;
     read_strings();
     if (!exists(assets, "VICEROY.PAL")) {
         message(tr(MSG_NO_DATA));
@@ -174,7 +188,11 @@ static int save(void)
         message(tr(MSG_NO_MUSIC));
     if (windows == 2 && *backdrop && !has_backdrop())
         message(tr(MSG_NO_BACKDROP));
-    f = fopen(CFG, "w");
+    /* in windows the game sets the picture size itself */
+    if (windows == 0 && own_screen && modeid && mode_too_small())
+        message(tr(MSG_SMALL_MODE));
+    /* the old settings go only when the new ones are safely on the disk */
+    f = fopen(CFG_NEW, "w");
     if (!f) { message(tr(MSG_NO_WRITE)); return 0; }
     fprintf(f, "assets=%s\nsize=%d\naudio=%s\nmusic=%s\nmods=%s\nfield=%d\nfonts=%s\n", assets, size_values[size],
             audio ? "ahi" : "paula", music ? "amiga" : "pc", mods, field,
@@ -182,7 +200,19 @@ static int save(void)
     fprintf(f, "windows=%s\nbackdrop=%s\n", windows == 2 ? "screen" : windows ? "workbench" : "", backdrop);
     if (own_screen && modeid) fprintf(f, "modeid=0x%08lx\n", modeid);
     else fprintf(f, "modeid=\n");
-    fclose(f);
+    ok = fflush(f) == 0 && !ferror(f);
+    if (fclose(f) != 0) ok = 0;
+    if (!ok) {
+        DeleteFile((CONST_STRPTR)CFG_NEW);
+        message(tr(MSG_NO_WRITE));
+        return 0;
+    }
+    /* Rename() does not replace a file; there is none to delete the first time */
+    if ((!DeleteFile((CONST_STRPTR)CFG) && IoErr() != ERROR_OBJECT_NOT_FOUND) ||
+        !Rename((CONST_STRPTR)CFG_NEW, (CONST_STRPTR)CFG)) {
+        message(tr(MSG_NO_WRITE));
+        return 0;
+    }
     return 1;
 }
 

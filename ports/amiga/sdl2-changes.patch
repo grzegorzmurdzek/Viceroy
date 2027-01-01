@@ -374,7 +374,7 @@ index 67c7014d..e9aaacc3 100644
  
              case IDCMP_MOUSEBUTTONS:
 diff --git a/src/video/amigaos3/SDL_os3framebuffer.c b/src/video/amigaos3/SDL_os3framebuffer.c
-index 14c37108..abb30c10 100644
+index 14c37108..5335a635 100644
 --- a/src/video/amigaos3/SDL_os3framebuffer.c
 +++ b/src/video/amigaos3/SDL_os3framebuffer.c
 @@ -13,6 +13,7 @@
@@ -429,7 +429,32 @@ index 14c37108..abb30c10 100644
                  ULONG bm_base = 0, bm_pitch = 0;
                  ULONG bm_pixfmt = 0, bm_bppix = 0;
                  APTR lock;
-@@ -444,8 +455,8 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
+@@ -430,13 +441,22 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
+                     _t0 = SDL2_PROF_NOW();
+ #endif
+ 
++                    /* no layer clips here: the window is smaller than the
++                     * surface when the screen mode is */
++                    SDL_Rect bounds;
++
++                    bounds.x = bounds.y = 0;
++                    bounds.w = SDL_min(surface->w, win_w);
++                    bounds.h = SDL_min(surface->h, win_h);
++
+                     for (i = 0; i < numrects; i++) {
+-                        const SDL_Rect *r = &rects[i];
++                        SDL_Rect clipped;
++                        const SDL_Rect *r = &clipped;
+                         const Uint32 *src_row;
+                         Uint32 *dst_row;
+                         int row;
+ 
+-                        if (r->w <= 0 || r->h <= 0) {
++                        if (!SDL_IntersectRect(&rects[i], &bounds, &clipped)) {
+                             continue;
+                         }
+ 
+@@ -444,8 +464,8 @@ int OS3_UpdateWindowFramebuffer(_THIS, SDL_Window *window,
                                    + (r->y * surface->pitch)
                                    + (r->x * OS3_BPP));
                          dst_row = (Uint32 *)(fb

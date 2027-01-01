@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cassert>
 #include <filesystem>
 #include <fstream>
@@ -6450,6 +6451,112 @@ TEST(test_playtest_fixes_goto_port_and_edge_scroll) {
     gameScreen.handleEvent(keyG);
     assert(gameScreen.getActiveDialog() != nullptr);
     assert(gameScreen.getActiveDialog()->getName() == "TRAVELPLACE");
+    gameScreen.handleEvent(esc);
+    assert(gameScreen.getActiveDialog() == nullptr);
+
+    // VIEW -> Move Pieces leaves the free cursor and returns to the active unit
+    auto menuText = textParser.parseFile(assetsDir + "MENU.TXT");
+    gameScreen.getMenu().initialize(menuText);
+    const auto pickMovePieces = [&gameScreen]() {
+      SDL_Event key{};
+      key.type = SDL_KEYDOWN;
+      key.key.keysym.sym = SDLK_v;
+      key.key.keysym.mod = KMOD_ALT;
+      gameScreen.handleEvent(key);
+      assert(gameScreen.getMenu().isOpen());
+      key.key.keysym.sym = SDLK_m;
+      key.key.keysym.mod = KMOD_NONE;
+      gameScreen.handleEvent(key);
+      assert(!gameScreen.getMenu().isOpen());
+    };
+    auto &state = *gameScreen.getGameState();
+    auto *land = state.getUnit(landIdx);
+    land->order = Viceroy::UnitActionSystem::kOrderNone;
+    land->moves = 0;
+    state.setActiveUnitIndex(landIdx);
+    state.getHeader().viewMode = 1;
+    pickMovePieces();
+    assert(state.getHeader().viewMode == 0);
+    assert(state.getActiveUnitIndex() == landIdx);
+
+    // ... or picks a unit when none is active
+    state.setActiveUnitIndex(-1);
+    state.getHeader().viewMode = 1;
+    pickMovePieces();
+    assert(state.getHeader().viewMode == 0);
+    assert(state.getActiveUnitIndex() >= 0);
+
+    // In View Pieces no order reaches the active unit, which is not shown there
+    const auto pressInViewPieces = [&](SDL_Keycode sym, Uint16 mod) {
+      land = state.getUnit(landIdx);
+      land->order = Viceroy::UnitActionSystem::kOrderNone;
+      land->moves = 0;
+      state.setActiveUnitIndex(landIdx);
+      state.getHeader().viewMode = 1;
+      SDL_Event key{};
+      key.type = SDL_KEYDOWN;
+      key.key.keysym.sym = sym;
+      key.key.keysym.mod = mod;
+      gameScreen.handleEvent(key);
+      land = state.getUnit(landIdx);
+      assert(land->order == Viceroy::UnitActionSystem::kOrderNone);
+      assert(land->moves == 0);
+      assert(gameScreen.getActiveDialog() == nullptr);
+    };
+    for (const SDL_Keycode sym : {SDLK_s, SDLK_d, SDLK_w, SDLK_b, SDLK_r, SDLK_p}) {
+      pressInViewPieces(sym, KMOD_NONE);
+      assert(state.getHeader().viewMode == 1);
+    }
+    pressInViewPieces(SDLK_d, KMOD_SHIFT);
+    // ... F and Space return to the unit
+    for (const SDL_Keycode sym : {SDLK_f, SDLK_SPACE}) {
+      pressInViewPieces(sym, KMOD_NONE);
+      assert(state.getHeader().viewMode == 0);
+      assert(state.getActiveUnitIndex() == landIdx);
+    }
+
+    // Disband asks only when there is a unit to disband
+    SDL_Event shiftD{};
+    shiftD.type = SDL_KEYDOWN;
+    shiftD.key.keysym.sym = SDLK_d;
+    shiftD.key.keysym.mod = KMOD_SHIFT;
+    state.setActiveUnitIndex(-1);
+    gameScreen.handleEvent(shiftD);
+    assert(gameScreen.getActiveDialog() == nullptr);
+    state.setActiveUnitIndex(landIdx);
+    gameScreen.handleEvent(shiftD);
+    assert(gameScreen.getActiveDialog() != nullptr);
+    assert(gameScreen.getActiveDialog()->getName() == "SUREDISBAND");
+    gameScreen.handleEvent(esc);
+
+    // ... and a ship at sea with units aboard cannot be disbanded
+    int seaX = -1, seaY = -1;
+    for (int y = 1; y < state.getMapHeight() - 1 && seaX < 0; ++y) {
+      for (int x = 1; x < state.getMapWidth() - 1 && seaX < 0; ++x) {
+        const auto &all = state.getUnits();
+        if (Viceroy::MovementSystem::isWaterTile(state, x, y) &&
+            std::none_of(all.begin(), all.end(), [&](const auto &unit) { return unit.x == x && unit.y == y; })) {
+          seaX = x;
+          seaY = y;
+        }
+      }
+    }
+    assert(seaX >= 0);
+    Colonize::UnitData carrier{};
+    carrier.type = static_cast<uint8_t>(Colonize::UnitType::Caravel);
+    carrier.owner = static_cast<uint8_t>(humanNation);
+    carrier.setMapPosition(static_cast<uint16_t>(seaX), static_cast<uint16_t>(seaY));
+    const int carrierIdx = state.addUnit(carrier);
+    Colonize::UnitData passenger = carrier;
+    passenger.type = static_cast<uint8_t>(Colonize::UnitType::Colonist);
+    const int passengerIdx = state.addUnit(passenger);
+    assert(Viceroy::MovementSystem::boardUnitOntoShip(state, *gameData, passengerIdx, carrierIdx));
+    state.setActiveUnitIndex(carrierIdx);
+    gameScreen.handleEvent(shiftD);
+    assert(gameScreen.getActiveDialog() != nullptr);
+    assert(gameScreen.getActiveDialog()->getName() == "DISBANDSHIP");
+    gameScreen.handleEvent(esc);
+    assert(gameScreen.getActiveDialog() == nullptr);
 
     gameScreen.onExit();
     SDL_DestroyRenderer(renderer);

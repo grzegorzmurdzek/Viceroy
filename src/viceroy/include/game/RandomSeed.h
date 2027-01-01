@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 #ifdef __amigaos__
 #include <ctime>
 #include <proto/dos.h>
@@ -24,6 +25,11 @@ inline uint32_t randomSeed() {
 #else
     return std::random_device{}();
 #endif
+}
+
+/** Seeds std::rand(), used by rumors, immigration, royal taxes and the natives. Without it every start repeats the same rolls. */
+inline void seedStdRand() {
+    std::srand(static_cast<unsigned int>(randomSeed()));
 }
 
 } // namespace Viceroy

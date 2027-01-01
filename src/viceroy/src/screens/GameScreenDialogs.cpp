@@ -59,6 +59,7 @@ constexpr char kTradeStartDialog[] = "TRADESTART";
 constexpr char kTradeSelectDialog[] = "TRADESELECT";
 constexpr char kTradeDeleteDialog[] = "TRADEDELETE";
 constexpr char kSureDisbandDialog[] = "SUREDISBAND";
+constexpr char kDisbandShipDialog[] = "DISBANDSHIP";
 
 struct DialogCallbackBinding {
     const char* name;
@@ -1277,6 +1278,14 @@ void GameScreen::handleUnloadCargoAction() {
 }
 
 void GameScreen::openSureDisbandDialog() {
+    const int active = gameState().getActiveUnitIndex();
+    if (!gameState().getUnit(active)) {
+        return;
+    }
+    if (UnitActionSystem::isShipCarryingUnitsAtSea(gameState(), active)) {
+        openDialogByName(kDisbandShipDialog);
+        return;
+    }
     openDialogByName(kSureDisbandDialog);
     if (_activeDialog && getGameData()) {
         const auto* unit = gameState().getUnit(gameState().getActiveUnitIndex());
@@ -2407,6 +2416,7 @@ void GameScreen::openTileUnitSelectionDialog(int tileX, int tileY, const std::ve
             }
 
             // Unit has no active order: activate it and close dialog
+            gameState().getHeader().viewMode = 0;
             gameState().setActiveUnitIndex(chosenUnit);
             _canAutoEndTurn = true;
             syncEndOfTurnState();

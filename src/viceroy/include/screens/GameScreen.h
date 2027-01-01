@@ -188,6 +188,7 @@ private:
     GameState& gameState();
     const GameState& gameState() const;
     bool isLocalTurn() const;
+    bool hasUnitForOrders() const;
     void openDialogByName(const std::string& dialogName);
     void openCheatToolsMenu(ActionId id);
     void dispatch(const Action& action);

@@ -371,7 +371,7 @@ flowchart TD
   - **Sentry (`S`):** Unit enters sentry mode, skipped in active unit cycling until an enemy unit moves within sight radius.
   - **Wait (`W`):** Temporarily skips unit to the back of the current turn's active unit queue without consuming movement points (`UnitActionSystem::waitActiveUnit`, `ActionId::WaitForNextUnit`), returning focus to it after other movable units act.
   - **Skip Movement / No Orders (`Space`):** Keeps order at `kOrderNone`, exhausts remaining movement sub-points for the current turn (`UnitActionSystem::skipUnit` / `skipActiveUnit`, `ActionId::NoOrders`), and cycles focus to the next movable unit without returning to the skipped unit until next turn.
-  - **Disband (`Shift-D`):** Prompts confirmation dialog `SUREDISBAND` and removes unit cleanly from `GameState` while preserving transport chain integrity.
+  - **Disband (`Shift-D`):** Prompts confirmation dialog `SUREDISBAND` and removes unit cleanly from `GameState` while preserving transport chain integrity. Needs an active unit in Move Pieces mode; a ship at sea with units aboard is refused with `@DISBANDSHIP`.
   - **Automatic Next-Unit Focus:** Once an order (Fortify, Sentry, Skip, Disband) is assigned, the game immediately cycles focus to the next movable unit in the nation's unit list and centers the map viewport camera on it.
 
 ##### Story 1.5: Pioneer Terrain Improvements (Road, Clear Forest, Plow) `[COMPLETED]`

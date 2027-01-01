@@ -110,6 +110,14 @@ public:
     );
 
     /**
+     * True for a ship at sea with units aboard, which cannot be disbanded (@DISBANDSHIP).
+     */
+    static bool isShipCarryingUnitsAtSea(
+        const GameState& state,
+        int unitIndex
+    );
+
+    /**
      * Cleanly disband a unit, relinking transport chains and adjusting active index.
      */
     static bool disbandUnit(

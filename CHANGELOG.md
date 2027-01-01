@@ -16,6 +16,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The map can be dragged with the right mouse button held; a click without dragging still centres on the tile. In the window layout the system menus open with the right button anywhere but over the map, the screen title bar included.
 
 ### Fixed
+- VIEW -> Move Pieces leaves the free map cursor of View Pieces and returns to the active unit; before, the arrow keys kept moving the cursor.
+- Random events (rumors, immigrants, royal taxes, natives) no longer repeat the same rolls after every start of the game.
+- A ship at sea with units aboard cannot be disbanded, as in the original; before, its passengers were left on open water.
+- With the free map cursor of View Pieces, order keys and menu orders no longer reach the unit that was active before; F and Space return to it, and choosing a unit on the map leaves the cursor.
+- Shift+D without an active unit no longer asks to disband a nameless unit.
 - The window cannot be resized during the opening cinematic.
 - AmigaOS: words were split at some letters where text is read word by word (the throne room scroll, terrain descriptions), because of the toolchain's character table.
 - AmigaOS and MorphOS: with smooth letters on, the throne room scroll is written with them instead of the hard to read calligraphy.

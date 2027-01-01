@@ -242,11 +242,27 @@ int UnitActionSystem::skipActiveUnit(GameState& state) {
     return focusNextMovableUnit(state);
 }
 
+bool UnitActionSystem::isShipCarryingUnitsAtSea(
+    const GameState& state,
+    int unitIndex
+) {
+    const auto* unit = state.getUnit(unitIndex);
+    if (!unit || unit->type == 0xFF) {
+        return false;
+    }
+    const bool atSea = unit->isInEuropeOrTransit() || MovementSystem::isWaterTile(state, unit->x, unit->y);
+    return atSea && !MovementSystem::getContainedUnits(state, unitIndex).empty();
+}
+
 bool UnitActionSystem::disbandUnit(
     GameState& state,
     int unitIndex
 ) {
     if (unitIndex < 0 || unitIndex >= static_cast<int>(state.getUnits().size())) {
+        return false;
+    }
+
+    if (isShipCarryingUnitsAtSea(state, unitIndex)) {
         return false;
     }
 

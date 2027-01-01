@@ -204,6 +204,7 @@ void MapViewportWidget::handleMouseClick(int screenX, int screenY) {
                         break;
                     }
                 }
+                gameState().getHeader().viewMode = 0; // a chosen unit takes orders
                 gameState().setActiveUnitIndex(nextUnit);
                 auto* selUnit = gameState().getUnit(nextUnit);
                 if (selUnit && selUnit->order == UnitActionSystem::kOrderGoTo) {

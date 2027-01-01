@@ -12,6 +12,7 @@
 #include "game/CombatSystem.h"
 #include "game/FogOfWarSystem.h"
 #include "game/UnitActionSystem.h"
+#include "game/RandomSeed.h"
 #include "game/ExplorationSystem.h"
 #include "game/TradeRouteSystem.h"
 #include <fstream>
@@ -551,6 +552,12 @@ TEST(test_transport_boarding_and_disembarking) {
     auto cargoList = Viceroy::MovementSystem::getContainedUnits(*state, caravelIdx);
     assert(cargoList.size() == 2);
 
+    // A ship at sea is not disbanded while it carries units (@DISBANDSHIP)
+    const size_t unitsBeforeDisband = state->getUnits().size();
+    assert(Viceroy::UnitActionSystem::isShipCarryingUnitsAtSea(*state, caravelIdx));
+    assert(!Viceroy::UnitActionSystem::disbandUnit(*state, caravelIdx));
+    assert(state->getUnits().size() == unitsBeforeDisband);
+
     // 3. Move caravel from (11, 10) to (12, 10)
     auto m1 = Viceroy::MovementSystem::executeMove(*state, gameData, caravelIdx, 12, 10);
     assert(m1.status == Viceroy::MoveResultStatus::Success);
@@ -594,6 +601,26 @@ TEST(test_transport_boarding_and_disembarking) {
     assert(state->getUnit(c2Idx)->x == 13 && state->getUnit(c2Idx)->y == 11);
     assert(state->getUnit(c2Idx)->moves == 3);
     assert(Viceroy::MovementSystem::getCarrierUnitIndex(*state, gameData, c2Idx) == -1);
+
+    // 7. The empty ship can be disbanded, the units ashore stay
+    assert(!Viceroy::UnitActionSystem::isShipCarryingUnitsAtSea(*state, caravelIdx));
+    const size_t unitsAshore = state->getUnits().size() - 1;
+    assert(Viceroy::UnitActionSystem::disbandUnit(*state, caravelIdx));
+    assert(state->getUnits().size() == unitsAshore);
+}
+
+TEST(test_std_rand_differs_between_starts) {
+    const auto rolls = [] {
+        Viceroy::seedStdRand();
+        std::vector<int> out;
+        for (int i = 0; i < 16; ++i) {
+            out.push_back(std::rand() % 100);
+        }
+        return out;
+    };
+    const auto first = rolls();
+    assert(rolls() != first || rolls() != first);
+    std::srand(1); // the tests below keep their usual rolls
 }
 
 // ============================================================================
@@ -2936,6 +2963,7 @@ int main() {
     test_order_assignment_cycles_to_next_unit_runner();
     test_pioneer_road_and_plow_progression_runner();
     test_transport_boarding_and_disembarking_runner();
+    test_std_rand_differs_between_starts_runner();
     test_ships_multi_carrier_sentry_movement_runner();
     test_lost_city_rumor_resolution_runner();
     test_save_game_caravel_moves_runner();

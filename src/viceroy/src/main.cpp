@@ -28,6 +28,7 @@
 #include "game/AssetSetup.h"
 #include "game/ClientConfig.h"
 #include "game/OptionRegistry.h"
+#include "game/RandomSeed.h"
 #include "colonize/GameData.h"
 #include "Version.h"
 #ifdef __amigaos__
@@ -67,6 +68,8 @@ int main(int argc, char** argv) {
         std::exit(20);
     });
 #endif
+    Viceroy::seedStdRand();
+
     // Parse arguments for assets path, extension directories, config path, and window resolution
     std::string cliAssetsPath;
     std::string vsvSavesPathOverride;

@@ -746,7 +746,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     _mapViewport.resetView();
     break;
   case SDLK_KP_5: // the round arrow of the Amiga original: wait, as W
-    if (gameState().getActiveUnitIndex() >= 0) {
+    if (hasUnitForOrders()) {
       dispatch(Action::fromShortcut(ActionId::WaitForNextUnit));
     } else if (_awaitingEndOfTurn) {
       dispatch(Action::fromShortcut(ActionId::EndTurn));
@@ -806,7 +806,7 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     _mapViewport.nudgeScroll(-32, 0);
     break;
   case SDLK_w:
-    if (gameState().getActiveUnitIndex() >= 0) {
+    if (hasUnitForOrders()) {
       dispatch(Action::fromShortcut(ActionId::WaitForNextUnit));
     } else {
       _mapViewport.nudgeScroll(0, -32);
@@ -816,14 +816,14 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     dispatch(Action::fromShortcut(ActionId::NoOrders));
     break;
   case SDLK_s:
-    if (gameState().getActiveUnitIndex() >= 0) {
+    if (hasUnitForOrders()) {
       dispatch(Action::fromShortcut(ActionId::SentryActiveUnit));
     } else {
       _mapViewport.nudgeScroll(0, 32);
     }
     break;
   case SDLK_f:
-    if (gameState().getActiveUnitIndex() >= 0) {
+    if (hasUnitForOrders()) {
       dispatch(Action::fromShortcut(ActionId::FortifyActiveUnit));
     } else {
       dispatch(Action::fromShortcut(ActionId::FocusNextMovableUnit));
@@ -845,15 +845,14 @@ ScreenResult GameScreen::handleEvent(const SDL_Event &event) {
     break;
   }
   case SDLK_d:
-    if ((event.key.keysym.mod & KMOD_SHIFT) ||
-        gameState().getActiveUnitIndex() >= 0) {
-      openSureDisbandDialog();
+    if ((event.key.keysym.mod & KMOD_SHIFT) || hasUnitForOrders()) {
+      dispatch(Action::fromShortcut(ActionId::OpenSureDisbandDialog));
     } else {
       _mapViewport.nudgeScroll(32, 0);
     }
     break;
   case SDLK_b:
-    openBuildColonyDialog();
+    dispatch(Action::fromShortcut(ActionId::OpenBuildColonyDialog));
     break;
   case SDLK_g: {
     if (gameState().getHeader().viewMode == 0 && getGameData()) {
@@ -1278,7 +1277,43 @@ void GameScreen::dispatchCustomMenuAction(const std::string &actionName,
 
 void GameScreen::dispatch(const Action &action) { reduce(action); }
 
+bool GameScreen::hasUnitForOrders() const {
+  return gameState().getHeader().viewMode == 0 &&
+         gameState().getActiveUnitIndex() >= 0;
+}
+
+namespace {
+// Orders for the active unit, which is not shown as selected in "View Pieces"
+bool isUnitOrder(ActionId id) {
+  switch (id) {
+  case ActionId::WaitForNextUnit:
+  case ActionId::FortifyActiveUnit:
+  case ActionId::SentryActiveUnit:
+  case ActionId::OpenBuildColonyDialog:
+  case ActionId::JoinColony:
+  case ActionId::ClearForest:
+  case ActionId::PlowFields:
+  case ActionId::BuildRoad:
+  case ActionId::LoadCargo:
+  case ActionId::UnloadCargo:
+  case ActionId::Pillage:
+  case ActionId::OpenSailToPortDialog:
+  case ActionId::OpenTravelPlaceDialog:
+  case ActionId::BeginTradeRoute:
+  case ActionId::ReturnToEurope:
+  case ActionId::DumpCargoOverboard:
+  case ActionId::OpenSureDisbandDialog:
+    return true;
+  default:
+    return false;
+  }
+}
+} // namespace
+
 void GameScreen::reduce(const Action &action) {
+  if (gameState().getHeader().viewMode != 0 && isUnitOrder(action.id)) {
+    return;
+  }
   switch (action.id) {
   case ActionId::OpenGameOptionsDialog:
     openGameOptionsDialog();
@@ -1368,6 +1403,21 @@ void GameScreen::reduce(const Action &action) {
     _mapViewport.centerOnSelectedTile();
     break;
   case ActionId::FocusNextMovableUnit: {
+    // "Move Pieces" also leaves the free cursor of "View Pieces", back to the
+    // unit that was active before it
+    auto &vm = gameState().getHeader().viewMode;
+    if (vm != 0) {
+      vm = 0;
+      _mapViewport.markMapDirty();
+      const int active = gameState().getActiveUnitIndex();
+      if (active >= 0 && UnitActionSystem::isUnitMovable(gameState(), active)) {
+        const auto *u = gameState().getUnit(active);
+        _mapViewport.setSelectedTile(u->x, u->y);
+        _mapViewport.centerOnSelectedTile();
+        syncEndOfTurnState();
+        break;
+      }
+    }
     focusNextMovableUnit();
     break;
   }
@@ -1377,7 +1427,10 @@ void GameScreen::reduce(const Action &action) {
   }
   case ActionId::NoOrders: {
     const int active = gameState().getActiveUnitIndex();
-    if (active >= 0) {
+    if (gameState().getHeader().viewMode != 0 &&
+        (active >= 0 || !_awaitingEndOfTurn)) {
+      dispatch(Action::fromShortcut(ActionId::FocusNextMovableUnit));
+    } else if (active >= 0) {
       if (UnitActionSystem::skipUnit(gameState(), active)) {
         focusNextMovableUnit();
       }
@@ -3222,6 +3275,7 @@ void GameScreen::focusAdviserUnitOrEurope(int unitIdx) {
     return;
   }
   _mapViewport.centerOnTile(u.x, u.y);
+  gameState().getHeader().viewMode = 0;
   gameState().setActiveUnitIndex(unitIdx);
   _preserveActiveFocusOnResume = true;
   syncEndOfTurnState();

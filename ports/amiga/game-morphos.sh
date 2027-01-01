@@ -3,7 +3,7 @@
 CXX=/opt/ppc-morphos/bin/ppc-morphos-g++; CC=/opt/ppc-morphos/bin/ppc-morphos-gcc
 O=/out/obj; rm -rf $O /out/viceroy; mkdir -p $O   # only our own files: /out may hold other things
 F="-O3 -fomit-frame-pointer -noixemul"
-V=${VERSION:-0.9.8-mos3}
+V=${VERSION:-0.9.8-mos4}
 printf '#pragma once\nnamespace Viceroy { inline constexpr const char* VERSION="%s"; inline constexpr const char* VERSION_FULL="%s"; inline constexpr const char* BUILD_DATE=__DATE__; }\n' "$V" "$V" > /out/Version.h
 INC="-I/out -I/opt/ppc-morphos/usr/include/SDL2 -I/src/colonize/include -I/src/sdlutil/include"; for d in include include/widgets include/rendering include/managers include/game include/game/ai include/game/mapgen include/models; do INC="$INC -I/src/viceroy/$d"; done
 for f in $(find /src/colonize/src /src/sdlutil/src /src/viceroy/src -name '*.cpp' | sort); do

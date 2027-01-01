@@ -3,7 +3,7 @@
 CXX=/opt/m68k-amigaos/bin/m68k-amigaos-g++; CC=/opt/m68k-amigaos/bin/m68k-amigaos-gcc
 O=/out/obj; rm -rf /out/*; mkdir -p $O
 F="-O3 -fomit-frame-pointer -m68060 -mhard-float -noixemul"
-V=${VERSION:-0.9.8-amiga4}
+V=${VERSION:-0.9.8-amiga5}
 printf '#pragma once\nnamespace Viceroy { inline constexpr const char* VERSION="%s"; inline constexpr const char* VERSION_FULL="%s"; inline constexpr const char* BUILD_DATE=__DATE__; }\n' "$V" "$V" > /out/Version.h
 INC="-I/out -I/sdl/inc -I/sdl/inc/SDL2 -I/src/colonize/include -I/src/sdlutil/include"; for d in include include/widgets include/rendering include/managers include/game include/game/ai include/game/mapgen include/models; do INC="$INC -I/src/viceroy/$d"; done
 for f in $(find /src/colonize/src /src/sdlutil/src /src/viceroy/src -name '*.cpp' | sort); do

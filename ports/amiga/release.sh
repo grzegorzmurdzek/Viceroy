@@ -3,8 +3,8 @@
 # Needs Docker, git and Python 3 with Pillow. No game data is packed.
 #   RELEASE=0.9.8  version of Viceroy the port is based on
 #   SDL2_68K=dir   an already built SDL2 tree (holds build/ and inc/)
-#   AMIGA_BUILD=4  number of the AmigaOS build of that version
-#   MOS_BUILD=4    number of the MorphOS build of that version
+#   AMIGA_BUILD=5  number of the AmigaOS build of that version
+#   MOS_BUILD=5    number of the MorphOS build of that version
 #   ONLY=mos       build just the MorphOS archive; ONLY=amiga just the AmigaOS one
 set -e
 cd "$(dirname "$0")/../.."
@@ -12,8 +12,8 @@ P=$PWD/ports/amiga
 OUT=$P/out
 SDL=${SDL2_68K:-$OUT/sdl2-68k}
 REL=${RELEASE:-0.9.8}
-AMIREL=$REL-amiga${AMIGA_BUILD:-4}
-MOSREL=$REL-mos${MOS_BUILD:-4}
+AMIREL=$REL-amiga${AMIGA_BUILD:-5}
+MOSREL=$REL-mos${MOS_BUILD:-5}
 M68=amigadev/crosstools:m68k-amigaos
 MOS=sacredbanana/amiga-compiler:ppc-morphos
 mkdir -p "$OUT/m68k" "$OUT/mos" "$SDL"

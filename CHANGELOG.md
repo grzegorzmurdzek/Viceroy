@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The map can be dragged with the right mouse button held; a click without dragging still centres on the tile. In the window layout the system menus open with the right button anywhere but over the map, the screen title bar included.
 
 ### Fixed
+- AmigaOS: with AHI chosen as the sound output the game had no music, and it hung when you tried to leave it. The AHI driver of the patched SDL2 now opens `ahi.device` in the audio thread and keeps the sample format it chose.
 - VIEW -> Move Pieces leaves the free map cursor of View Pieces and returns to the active unit; before, the arrow keys kept moving the cursor.
 - Random events (rumors, immigrants, royal taxes, natives) no longer repeat the same rolls after every start of the game.
 - A ship at sea with units aboard cannot be disbanded, as in the original; before, its passengers were left on open water.
